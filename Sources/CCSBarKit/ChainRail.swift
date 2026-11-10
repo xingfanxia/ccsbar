@@ -75,14 +75,17 @@ struct ChainStrip: View {
         // A codex member's published `threshold` is the walk's DEFAULT constant, the
         // same for every member — printing it bare would read as a per-member setting.
         // Codex leaves on the chain-wide weekly line, so the chip names that axis.
+        // A claude plan with no 5h limit leaves on its week too, at its own line.
         let isCodex = profile?.isCodex ?? false
+        let weeklyAxis = isCodex || (profile?.weeklyHero ?? false)
         return HStack(spacing: 5) {
             if armed { Image(systemName: "bolt.fill").font(.system(size: 11)) }
             Text(name).font(Theme.meta).fontWeight(armed ? .semibold : .regular).lineLimit(1)
             Text(ChainEdit.chipThresholdLabel(
                 fb?.threshold ?? 95,
-                isCodex: isCodex,
-                weeklyLine: status.weeklyLine(for: isCodex ? .codex : .claude)))
+                weeklyAxis: weeklyAxis,
+                weeklyLine: profile.map(status.memberWeeklyLine)
+                    ?? status.weeklyLine(for: isCodex ? .codex : .claude)))
                 .font(Theme.micro).foregroundStyle(.secondary).monospacedDigit()
         }
         .padding(.vertical, 4).padding(.horizontal, 10)

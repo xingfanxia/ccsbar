@@ -101,7 +101,13 @@ struct ConfigView: View {
                 // where the claude menu sits, so the row reads as governed rather
                 // than as missing its controls.
                 if !ChainEdit.offersPerMemberKnobs(isCodex: p.isCodex) {
-                    inertLineChip(status.weeklyLine(for: .codex))
+                    inertLineChip(status.weeklyLine(for: .codex), legend: ChainEdit.codexMemberLegend)
+                } else if !ChainEdit.offersFiveHourThreshold(p) {
+                    // A claude plan with no 5h limit: the 5h threshold is read by
+                    // nothing, so the row states the weekly line that governs it.
+                    // Its last-resort flag (below) and the context menu's weekly
+                    // override and gates are still live.
+                    inertLineChip(status.memberWeeklyLine(p), legend: ChainEdit.noFiveHourMemberLegend)
                 } else if model.thresholdEdit == .fiveHour(p.name) {
                     customThresholdField(
                         valid: ChainEdit.parseFiveHourThreshold(model.thresholdDraft) != nil,
@@ -168,16 +174,17 @@ struct ConfigView: View {
         .help(ChainEdit.thresholdLegend)
     }
 
-    /// The codex stand-in for `thresholdMenu`: the same capsule geometry so rows stay
-    /// aligned across harnesses, but flat and unclickable — no chevron, no menu, a
-    /// fainter ground. It reads as a value the chain imposes, not one set here.
-    private func inertLineChip(_ weeklyLine: Double) -> some View {
-        Text(ChainEdit.codexMemberLineLabel(weeklyLine))
+    /// The stand-in for `thresholdMenu` where no 5h threshold applies (a codex
+    /// member, or a claude plan with no 5h limit): the same capsule geometry so rows
+    /// stay aligned, but flat and unclickable — no chevron, no menu, a fainter
+    /// ground. It reads as a value the chain imposes, not one set here.
+    private func inertLineChip(_ weeklyLine: Double, legend: String) -> some View {
+        Text(ChainEdit.weeklyLineChipLabel(weeklyLine))
             .font(Theme.body).monospacedDigit().foregroundStyle(.secondary)
             .padding(.vertical, 4).padding(.horizontal, 11)
             .frame(minHeight: rowHeight - 6)
             .background(Color.primary.opacity(0.035), in: Capsule())
-            .help(ChainEdit.codexMemberLegend)
+            .help(legend)
     }
 
     private var legends: some View {
@@ -186,6 +193,11 @@ struct ConfigView: View {
                 Text(ChainEdit.codexMemberLegend)
             } else {
                 Text(ChainEdit.thresholdLegend)
+                if orderedConfigProfiles.contains(where: {
+                    $0.fallback != nil && !ChainEdit.offersFiveHourThreshold($0)
+                }) {
+                    Text(ChainEdit.noFiveHourMemberLegend)
+                }
                 Text(ChainEdit.lastResortLegend)
             }
         }

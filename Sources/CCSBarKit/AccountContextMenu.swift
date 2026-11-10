@@ -135,7 +135,7 @@ struct AccountContextMenu: View {
             if ChainEdit.offersPerMemberKnobs(isCodex: p.isCodex) {
                 claudeMemberKnobs(fb, reachable: reachable)
             } else {
-                Text(ChainEdit.codexMemberLineLabel(status.weeklyLine(for: .codex)))
+                Text(ChainEdit.weeklyLineChipLabel(status.weeklyLine(for: .codex)))
             }
 
             Button("Move up") { model.fallbackMove(p.name, up: true) }
@@ -158,27 +158,14 @@ struct AccountContextMenu: View {
     /// clauth socket command that refuses a codex member with a reason.
     @ViewBuilder
     private func claudeMemberKnobs(_ fb: FallbackInfo, reachable: Bool) -> some View {
-        Menu("Leave chain at") {
-            ForEach(ChainEdit.thresholdPresets, id: \.self) { v in
-                Button {
-                    model.setThreshold(p.name, v)
-                } label: {
-                    // A checkmark on the current threshold (NSMenu shows it inline).
-                    if Int(fb.threshold) == v {
-                        Label(ChainEdit.thresholdLabel(v), systemImage: "checkmark")
-                    } else {
-                        Text(ChainEdit.thresholdLabel(v))
-                    }
-                }
-            }
-            Divider()
-            // Free-typed percent — the field lives in the Configure disclosure,
-            // so this arms it and opens the panel there.
-            Button(ChainEdit.customLabel) {
-                model.beginThresholdEdit(.fiveHour(p.name), current: "\(Int(fb.threshold))")
-            }
+        // A plan with no 5h limit: the 5h leave-at threshold is read by nothing,
+        // so state the weekly line that governs it (as a codex member's menu
+        // does); every knob below still applies.
+        if !ChainEdit.offersFiveHourThreshold(p) {
+            Text(ChainEdit.weeklyLineChipLabel(status.memberWeeklyLine(p)))
+        } else {
+            leaveChainAtMenu(fb, reachable: reachable)
         }
-        .disabled(!reachable)
 
         // Toggle the exclusive last-resort flag (clauth set_last_resort) — a
         // checkmark shows the current state. Independent of the threshold above.
@@ -247,6 +234,31 @@ struct AccountContextMenu: View {
                 Label(ChainEdit.scopedGateLabel, systemImage: "checkmark")
             } else {
                 Text(ChainEdit.scopedGateLabel)
+            }
+        }
+        .disabled(!reachable)
+    }
+
+    /// The per-member 5h leave-at threshold (clauth set_threshold).
+    private func leaveChainAtMenu(_ fb: FallbackInfo, reachable: Bool) -> some View {
+        Menu("Leave chain at") {
+            ForEach(ChainEdit.thresholdPresets, id: \.self) { v in
+                Button {
+                    model.setThreshold(p.name, v)
+                } label: {
+                    // A checkmark on the current threshold (NSMenu shows it inline).
+                    if Int(fb.threshold) == v {
+                        Label(ChainEdit.thresholdLabel(v), systemImage: "checkmark")
+                    } else {
+                        Text(ChainEdit.thresholdLabel(v))
+                    }
+                }
+            }
+            Divider()
+            // Free-typed percent — the field lives in the Configure disclosure,
+            // so this arms it and opens the panel there.
+            Button(ChainEdit.customLabel) {
+                model.beginThresholdEdit(.fiveHour(p.name), current: "\(Int(fb.threshold))")
             }
         }
         .disabled(!reachable)

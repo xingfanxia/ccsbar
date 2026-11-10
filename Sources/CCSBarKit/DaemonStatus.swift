@@ -173,6 +173,18 @@ extension DaemonStatus {
         return published ?? ChainEdit.defaultWeeklyLine
     }
 
+    /// The weekly line THIS member's aggregate 7d window is judged at — clauth
+    /// `fallback::member_weekly_line`: its own `weekly_threshold` override, else
+    /// the harness's chain-wide line, and the 100% hard cap when its weekly gate
+    /// is off. Codex members carry no override (clauth refuses one), so they
+    /// read the codex chain line; a non-member reads the chain line too.
+    func memberWeeklyLine(_ p: ProfileStatus) -> Double {
+        let chainLine = weeklyLine(for: p.harnessKind)
+        guard !p.isCodex, let fb = p.fallback else { return chainLine }
+        if !fb.checkWeekly { return 100 }
+        return fb.weeklyThreshold ?? chainLine
+    }
+
     /// Membership across BOTH harness chains — the settle-ladder predicate for
     /// chain edits (the daemon routes an edit into the profile's own harness's
     /// chain; names never overlap across the two, so the union is exact).
@@ -289,6 +301,14 @@ struct ProfileStatus: Codable, Sendable, Identifiable {
     /// daemon upgrade — no same-window coordination between the two repos.
     /// Absent on older daemons (= false).
     let rollingToken: Bool
+    /// The last usage read says this Claude plan has NO 5-hour limit (clauth
+    /// `no_five_hour_limit`; the top plan, `default_claude_max_20x`, lost it in
+    /// 2026-11 and auto-switch now leaves it on the weekly lines). Keys the
+    /// CONTROLS only — whether the per-member 5h threshold is inert — so a 5h
+    /// window that is merely missing for a tick on a plan that has the limit
+    /// never loses its knob. Rendering reads `weeklyHero`, which also infers the
+    /// shape from the windows. Absent on older daemons (= false).
+    let noFiveHourLimit: Bool
 
     enum CodingKeys: String, CodingKey {
         case name, active, provider, tier, fallback, windows, harness
@@ -308,6 +328,7 @@ struct ProfileStatus: Codable, Sendable, Identifiable {
         case codexPlanUntil = "codex_plan_until"
         case codexPlanUntilEstimated = "codex_plan_until_estimated"
         case rollingToken = "rolling_token"
+        case noFiveHourLimit = "no_five_hour_limit"
     }
 
     /// The pre-rename spelling, decode-only — kept OUT of `CodingKeys` so the
@@ -348,6 +369,7 @@ struct ProfileStatus: Codable, Sendable, Identifiable {
         rollingToken = try c.decodeIfPresent(Bool.self, forKey: .rollingToken)
             ?? legacy.decodeIfPresent(Bool.self, forKey: .sessionFeed)
             ?? false
+        noFiveHourLimit = try c.decodeIfPresent(Bool.self, forKey: .noFiveHourLimit) ?? false
     }
 
     /// The window with the given label (`"5h"`, `"7d"`, `"7d fable"`), or nil.
@@ -376,11 +398,23 @@ struct ProfileStatus: Codable, Sendable, Identifiable {
     /// The profile's representative window: the short/session (5h) window when
     /// present, else the weekly. Codex ships weekly-ONLY as of 2026-07 (OpenAI
     /// temporarily dropped the 5h limit; the daemon routes windows by their own
-    /// duration), so codex surfaces that summarize one number — the tab
-    /// underline, the Overview card, VoiceOver — read this instead of assuming
-    /// a 5h window exists. For claude, `heroWindow == fiveHour` always.
+    /// duration), and Claude's top plan followed in 2026-11 (`weeklyHero`), so
+    /// surfaces that summarize one number — the tab underline, the Overview
+    /// card, VoiceOver — read this instead of assuming a 5h window exists.
     var heroWindow: UsageWindow? { fiveHour ?? sevenDay }
     var heroPct: Double { heroWindow?.utilizationPct ?? 0 }
+
+    /// A Claude account whose weekly window is its hero — the plan has no 5h
+    /// limit (the daemon says so), or the read carries a weekly window and no
+    /// 5h one (the honest fallback before a daemon that publishes the flag, and
+    /// the same shape codex rows already render). The row draws ONE weekly bar
+    /// instead of a phantom `5h 0%`, and every sentence quoting a leave-at
+    /// figure quotes the weekly line. Codex and third-party rows are not this:
+    /// they have their own paths.
+    var weeklyHero: Bool {
+        guard provider == "anthropic", !isCodex else { return false }
+        return noFiveHourLimit || (fiveHour == nil && sevenDay != nil)
+    }
 
     /// Is this profile a member of the fallback chain?
     var inChain: Bool { fallback != nil }

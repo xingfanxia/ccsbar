@@ -438,7 +438,9 @@ final class StatusModel: ObservableObject {
         let now = Date()
         let resets: [Date] = s.fallbackChain
             .compactMap { name in s.profiles.first { $0.name == name } }
-            .compactMap { $0.fiveHour?.resetsAt }
+            // The window that binds each member: its 5h, or its week on a plan
+            // with no 5h limit (`heroWindow` is exactly that pair for claude).
+            .compactMap { $0.heroWindow?.resetsAt }
             .compactMap { Theme.parseISO($0) }
             .filter { $0 > now }
         guard let soonest = resets.min() else { return nil }
@@ -451,7 +453,11 @@ final class StatusModel: ObservableObject {
         guard let active else { return nil }
         switch forecast {
         case .switchTo(let target):
-            let at = active.fallback.map { " at \(Int($0.threshold))%" } ?? ""
+            // A plan with no 5h limit leaves on its week, and says so; the 5h
+            // figure keeps its bare "at 95%" (the stamp below names no axis).
+            let at = active.fallback.map { fb in
+                active.weeklyHero ? " at \(leaveFigure(active))" : " at \(Int(fb.threshold))%"
+            } ?? ""
             return "Watching \(active.name) — would switch to \(target)\(at)"
         case .off:
             return "Watching \(active.name) — would switch everything off when spent"
@@ -474,8 +480,11 @@ final class StatusModel: ObservableObject {
     /// `ObservableObject` (the trap `StatusModel.tab` documents).
     func livenessStamp(remaining: Bool) -> String {
         var parts: [String] = []
-        if let pct = active?.fiveHour?.utilizationPct {
-            parts.append("now \(Int(pct.rounded()))%" + (remaining ? " used" : ""))
+        // The same window the forecast's leave-at figure is on: the week for a
+        // plan with no 5h limit, so the two lines still compare like for like.
+        if let active, let pct = (active.weeklyHero ? active.sevenDay : active.fiveHour)?.utilizationPct {
+            parts.append("now \(Int(pct.rounded()))%" + (active.weeklyHero ? " of the week" : "")
+                + (remaining ? " used" : ""))
         }
         parts.append(freshnessWord)
         if let age = generatedAtAge { parts.append("updated \(Self.ago(Int(age)))") }
@@ -545,12 +554,11 @@ final class StatusModel: ObservableObject {
     func chainLine(for p: ProfileStatus) -> String? {
         guard let fb = p.fallback else { return nil }
         let ordinal = Self.ordinal(fb.position)
-        let threshold = fb.threshold
         if fb.lastResort {
             return "\(ordinal) in chain · last resort — parks here when nothing else has headroom"
         }
         if p.active, !p.isCodex, case .switchTo(let target) = forecast {
-            return "\(ordinal) in chain · watched now — would rotate to \(target) at \(Int(threshold))% of the 5h window"
+            return "\(ordinal) in chain · watched now — would rotate to \(target) at \(leaveFigure(p))"
         }
         // A codex member with NO 5h window (the 2026-07 weekly-only shape): the
         // 5h-threshold clause would describe a window that doesn't exist — the
@@ -558,7 +566,17 @@ final class StatusModel: ObservableObject {
         if p.isCodex, p.fiveHour == nil {
             return "\(ordinal) in chain · rotates at the session boundary when limited"
         }
-        return "\(ordinal) in chain · leaves at \(Int(threshold))% of the 5h window"
+        return "\(ordinal) in chain · leaves at \(leaveFigure(p))"
+    }
+
+    /// Where auto-switch leaves a claude member, worded with its axis: "95% of the
+    /// 5h window", or — on a plan with no 5h limit, where the walk judges it on
+    /// the week alone — "90% of the weekly window" at this member's own line.
+    private func leaveFigure(_ p: ProfileStatus) -> String {
+        if p.weeklyHero, let status {
+            return "\(ChainEdit.weeklyLabel(status.memberWeeklyLine(p))) of the weekly window"
+        }
+        return "\(Int(p.fallback?.threshold ?? 95))% of the 5h window"
     }
 
     /// 1 → "1st", 2 → "2nd", 3 → "3rd", 11–13 → "…th", etc.

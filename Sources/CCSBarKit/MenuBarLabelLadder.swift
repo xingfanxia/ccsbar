@@ -3,8 +3,9 @@ import Foundation
 /// The menu-bar label as a PURE priority ladder (CBAR4-6, design §6). ALL state is
 /// encoded in SF Symbol SHAPE, never color — the menu bar template-renders and
 /// flattens custom hues, so a gauge/warning/rotation/power/bolt-slash glyph is the
-/// only reliable state channel. The `%` always means the ACTIVE account's 5h window
-/// (the same number the forecast sentence explains inside the panel).
+/// only reliable state channel. The `%` (drawn only when the fleet image has
+/// nothing to show) means the ACTIVE account's 5h window — its weekly one on a
+/// plan with no 5h limit — the same number the forecast sentence explains.
 ///
 /// Priority (highest wins): dead > switch-in-flight > rotation-flash > wrap-off-all
 /// > no-status > 5h≥threshold > 5h≥0.8×threshold > (normal), with an auto-switch-
@@ -81,18 +82,28 @@ enum MenuBarLabelLadder {
         let disarmed = s.fallbackChain.isEmpty || armedCount == 0
         let trailing = disarmed ? "bolt.slash" : nil
 
-        // No 5h window — none read yet, or the last one lapsed while the usage
+        // The figure and the line it is judged against. A plan with no 5h limit
+        // (Claude's top plan since 2026-11, `weeklyHero`) reads its WEEK against
+        // the weekly line its member leaves at — the same pair its row's hero bar
+        // draws. Otherwise the 5h window against the member's 5h threshold.
+        let reading: (pct: Double, threshold: Double)? = active.weeklyHero
+            ? active.sevenDay.map {
+                ($0.utilizationPct, active.fallback == nil ? 100 : s.memberWeeklyLine(active))
+            }
+            : active.fiveHour.map { ($0.utilizationPct, active.fallback?.threshold ?? 100) }
+
+        // No window to read — none yet, or the 5h one lapsed while the usage
         // endpoint is rate-limiting the poll. The pool figure reads the WEEK,
-        // which is still there, so the ordinary fleet label stands; the gauge +
-        // name form is only its fallback, never a no-data state of its own.
-        guard let pct = active.fiveHour.map({ $0.utilizationPct }) else {
+        // which is usually still there, so the ordinary fleet label stands; the
+        // gauge + name form is only its fallback, never a no-data state of its own.
+        guard let reading else {
             return Spec(symbol: gauge, text: truncated(active.name), trailingSymbol: trailing,
                         showsFleetBars: true)
         }
-        let threshold = active.fallback?.threshold ?? 100
+        let (pct, threshold) = reading
         let text = "\(truncated(active.name)) \(Int(pct.rounded()))%"
 
-        // (6) 5h ≥ threshold, (7) ≥ 0.8×threshold, (9) normal.
+        // (6) figure ≥ threshold, (7) ≥ 0.8×threshold, (9) normal.
         if pct >= threshold {
             return Spec(
                 symbol: gaugeHigh,

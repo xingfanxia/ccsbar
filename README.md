@@ -24,7 +24,11 @@ owns no credentials and runs no network of its own.
 The panel, top to bottom: the **forecast strip** ("Watching account-1 — would
 switch to account-2 at 95%"), the **account list** with live 5h / 7d / Fable
 bars, the **detail card** for the inspected account, and the **chain rail**
-showing the ordered fallback. Three states it has a loud, fixed home for —
+showing the ordered fallback. A Claude plan with no 5-hour limit (the top plan
+since 2026-11, which clauth labels *Ultra*) draws its weekly window as the main
+bar instead, ticked at the weekly line auto-switch leaves it at, and its chain
+row states that line in place of the 5h threshold menu — the same shape codex
+rows have had since OpenAI dropped its 5h window. Three states it has a loud, fixed home for —
 each shown in both dark and light:
 
 | | Healthy | Login dropped | Window spent |
@@ -284,7 +288,8 @@ Implemented (the CBAR-4 "Preflight" redesign):
 - Runs as an accessory app (no Dock icon); packaged as an ad-hoc-signed `.app`.
 - **`--snapshot=<variant>`** renders any canonical state to a PNG headlessly
   (`default` / `inspecting` / `mid-switch` / `daemon-dead` / `config` /
-  `remove-confirm` / `spent` / `reauth`; a design-review aid, not part of the normal run).
+  `remove-confirm` / `spent` / `reauth` / `no-5h` / `no-5h-config` / `no-5h-overview`;
+  a design-review aid, not part of the normal run).
 
 Deferred:
 

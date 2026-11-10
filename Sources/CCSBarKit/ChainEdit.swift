@@ -153,17 +153,36 @@ enum ChainEdit {
     /// upstream gives the codex walk per-member judgment, one edit re-arms them.
     static func offersPerMemberKnobs(isCodex: Bool) -> Bool { !isCodex }
 
-    /// The inert value chip that stands where a claude member's threshold menu is:
-    /// the weekly line this member actually walks on, named by its axis so it is not
-    /// mistaken for the 5h number beside it on a claude row.
-    static func codexMemberLineLabel(_ weeklyLine: Double) -> String {
+    // MARK: - Claude members on a plan with no 5h limit
+
+    /// Whether to OFFER the per-member 5h leave-at threshold. False for a codex
+    /// member (see `offersPerMemberKnobs`) and for a claude member whose plan has
+    /// no 5h limit (clauth `no_five_hour_limit` — the top plan since 2026-11): the
+    /// daemon still publishes its `threshold`, but with no 5h window nothing reads
+    /// it. Keyed on the daemon's FLAG, never on a missing window, so a plan that
+    /// has the limit keeps its control through a tick that dropped the window.
+    /// Last resort, the weekly override and the gates stay — the walk still reads
+    /// every one of them.
+    static func offersFiveHourThreshold(_ p: ProfileStatus) -> Bool {
+        offersPerMemberKnobs(isCodex: p.isCodex) && !p.noFiveHourLimit
+    }
+
+    /// What the inert chip on such a member's row means.
+    static let noFiveHourMemberLegend = "No 5h limit on this plan — auto-switch leaves it at its weekly line."
+
+    /// The inert value chip that stands where a claude member's threshold menu is
+    /// (a codex member, or a claude plan with no 5h limit): the weekly line this
+    /// member actually walks on, named by its axis so it is not mistaken for the
+    /// 5h number beside it on a claude row.
+    static func weeklyLineChipLabel(_ weeklyLine: Double) -> String {
         "7d @ \(weeklyLabel(weeklyLine))"
     }
 
-    /// The chain rail's per-chip suffix. A claude chip reads "@95" (5h implied by the
-    /// rail legend); a codex chip names the axis, because the number is a weekly one.
-    static func chipThresholdLabel(_ threshold: Double, isCodex: Bool, weeklyLine: Double) -> String {
-        isCodex ? "7d@\(Int(weeklyLine))" : "@\(Int(threshold))"
+    /// The chain rail's per-chip suffix. A 5h chip reads "@95" (5h implied by the
+    /// rail legend); a weekly-axis chip (codex, or a claude plan with no 5h limit)
+    /// names the axis, because the number is a weekly one.
+    static func chipThresholdLabel(_ threshold: Double, weeklyAxis: Bool, weeklyLine: Double) -> String {
+        weeklyAxis ? "7d@\(Int(weeklyLine))" : "@\(Int(threshold))"
     }
 
     /// The per-member last-resort toggle label (§7). `last_resort` is an explicit,

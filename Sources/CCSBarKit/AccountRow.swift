@@ -59,6 +59,8 @@ struct AccountRow: View {
                 thirdPartyLine
             } else if p.isCodex {
                 codexRows
+            } else if p.weeklyHero {
+                weeklyHeroRows
             } else {
                 fiveHourRow
                 secondaryRow()
@@ -300,6 +302,25 @@ struct AccountRow: View {
         }
     }
 
+    // MARK: - Claude without a 5h limit (the top plan since 2026-11)
+
+    /// The weekly window is the hero, exactly as on a weekly-only codex row: ONE
+    /// "7d" bar with its multi-day reset, ticked where auto-switch leaves — this
+    /// member's weekly line, the only line the walk still judges it on. The
+    /// per-model windows keep their mini bar below (Fable alone, since the 7d it
+    /// used to sit beside is now the hero and carries the shared reset).
+    @ViewBuilder private var weeklyHeroRows: some View {
+        if let weekly = p.sevenDay {
+            heroRow("7d", weekly,
+                    tick: p.fallback == nil ? nil : status.memberWeeklyLine(p))
+            if let fable = p.fableWeek {
+                miniBar("Fb", fable.utilizationPct)
+            }
+        } else {
+            Text("No usage data yet").font(Theme.meta).foregroundStyle(.tertiary)
+        }
+    }
+
     // MARK: - 7d / Fable secondary row (half-width bars + shared weekly reset)
 
     /// `weeklyTick` marks the codex rotation line on the 7d mini bar when the hero is
@@ -406,7 +427,11 @@ struct AccountRow: View {
         if p.fallback?.armed == true { parts.append("armed, watching") }
         // Codex windows are dynamic (weekly-only since 2026-07) — read the hero
         // window so VoiceOver names a real number, never a phantom 5h zero.
-        if p.provider == "anthropic" {
+        if p.weeklyHero {
+            if let weekly = p.sevenDay {
+                parts.append("weekly \(FleetDisplay.shown(weekly.utilizationPct, remaining: showsRemaining)) percent \(axisWord)")
+            }
+        } else if p.provider == "anthropic" {
             parts.append("session \(FleetDisplay.shown(p.fiveHourPct, remaining: showsRemaining)) percent \(axisWord)")
         } else if p.isCodex, let hero = p.heroWindow {
             let name = p.fiveHour != nil ? "session" : "weekly"

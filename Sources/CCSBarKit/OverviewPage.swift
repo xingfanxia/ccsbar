@@ -139,10 +139,15 @@ private struct HarnessCard: View {
         if let active {
             parts.append("active \(active.name)")
             if let email = active.accountEmail { parts.append(email) }
-            parts.append(
-                "session \(FleetDisplay.shown(active.fiveHourPct, remaining: showsRemaining))"
-                    + " percent \(FleetDisplay.axisWord(remaining: showsRemaining))"
-            )
+            // The hero window, named truthfully: a weekly-only account (codex,
+            // or a Claude plan with no 5h limit) must not read "session 0".
+            if let hero = active.heroWindow {
+                parts.append(
+                    "\(active.fiveHour != nil ? "session" : "weekly") "
+                        + "\(FleetDisplay.shown(hero.utilizationPct, remaining: showsRemaining))"
+                        + " percent \(FleetDisplay.axisWord(remaining: showsRemaining))"
+                )
+            }
         } else {
             parts.append(count > 0 ? "no active account" : "no accounts yet")
         }

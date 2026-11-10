@@ -113,23 +113,23 @@ import Testing
         // A claude chip's number is the member's own 5h threshold; the rail legend
         // already says so, so it stays bare. A codex chip's is the chain-wide weekly
         // line — printing it bare would read as a per-member setting it is not.
-        #expect(ChainEdit.chipThresholdLabel(80, isCodex: false, weeklyLine: 98) == "@80")
-        #expect(ChainEdit.chipThresholdLabel(95, isCodex: true, weeklyLine: 90) == "7d@90")
+        #expect(ChainEdit.chipThresholdLabel(80, weeklyAxis: false, weeklyLine: 98) == "@80")
+        #expect(ChainEdit.chipThresholdLabel(95, weeklyAxis: true, weeklyLine: 90) == "7d@90")
     }
 
     @Test func theCodexChipIgnoresThePublishedPerMemberThreshold() {
         // status_json's codex_fallback fills `threshold` with the walk's DEFAULT
         // constant for EVERY member. Two codex members therefore publish the same
         // number, and it is not the one they rotate on — the chip must not show it.
-        let first = ChainEdit.chipThresholdLabel(95, isCodex: true, weeklyLine: 90)
-        let second = ChainEdit.chipThresholdLabel(50, isCodex: true, weeklyLine: 90)
+        let first = ChainEdit.chipThresholdLabel(95, weeklyAxis: true, weeklyLine: 90)
+        let second = ChainEdit.chipThresholdLabel(50, weeklyAxis: true, weeklyLine: 90)
         #expect(first == second)
         #expect(!first.contains("95") && !second.contains("50"))
     }
 
     @Test func theInertChipStatesTheWeeklyLineWithItsAxis() {
-        #expect(ChainEdit.codexMemberLineLabel(90) == "7d @ 90%")
-        #expect(ChainEdit.codexMemberLineLabel(97.5) == "7d @ 97.5%")
+        #expect(ChainEdit.weeklyLineChipLabel(90) == "7d @ 90%")
+        #expect(ChainEdit.weeklyLineChipLabel(97.5) == "7d @ 97.5%")
     }
 
     @Test func theCodexLegendExplainsTheAbsenceInsteadOfNamingTheFlag() {

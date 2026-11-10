@@ -100,6 +100,34 @@ enum Snapshot {
         return try? JSONDecoder().decode(DaemonStatus.self, from: stripped)
     }
 
+    /// Re-serialize the fixture for Claude plans with no 5h limit (the top plan
+    /// since 2026-11), all three shapes side by side: `account-1` is that plan on
+    /// a daemon that says so (`tier` "Ultra", `no_five_hour_limit`), `account-2`
+    /// the same windows from a daemon that predates the flag (still "Max 20x" —
+    /// today's live shape), and `account-3` an ordinary 5h plan, unchanged.
+    private static func fixtureNoFiveHour(from data: Data) -> DaemonStatus? {
+        guard var dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var profiles = dict["profiles"] as? [[String: Any]] else {
+            FileHandle.standardError.write(Data("snapshot[no-5h]: fixture parse failed\n".utf8))
+            return nil
+        }
+        profiles = profiles.map { p in
+            var p = p
+            let name = p["name"] as? String
+            guard name == "account-1" || name == "account-2",
+                  let windows = p["windows"] as? [[String: Any]] else { return p }
+            p["windows"] = windows.filter { ($0["label"] as? String) != "5h" }
+            if name == "account-1" {
+                p["tier"] = "Ultra"
+                p["no_five_hour_limit"] = true
+            }
+            return p
+        }
+        dict["profiles"] = profiles
+        guard let stripped = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
+        return try? JSONDecoder().decode(DaemonStatus.self, from: stripped)
+    }
+
     /// Re-serialize the fixture with the first non-active anthropic profile's weekly
     /// window pinned to 100% — the real-world "week spent" case (a session with 5h
     /// headroom but its rolling weekly cap hit). Returns the (status, name-it-bumped)
@@ -280,6 +308,11 @@ enum Snapshot {
             case "tokens": return (mock, .ok, nil, .idle, .claude)
             case "config": return (mock, .ok, nil, .idle, .claude)
             case "remove-confirm": return (mock, .ok, nil, .idle, .claude)
+            // Claude plans with no 5h limit (see `fixtureNoFiveHour`): the
+            // account list, its chain editor, and the Overview card.
+            case "no-5h": return (fixtureNoFiveHour(from: data) ?? mock, .ok, nil, .idle, .claude)
+            case "no-5h-config": return (fixtureNoFiveHour(from: data) ?? mock, .ok, nil, .idle, .claude)
+            case "no-5h-overview": return (fixtureNoFiveHour(from: data) ?? mock, .ok, nil, .idle, .overview)
             case "no-fable": return (fixtureWithoutFable(from: data) ?? mock, .ok, nil, .idle, .claude)
             case "spent": return (exhausted?.0 ?? mock, .ok, exhausted?.1 ?? nonActive, .idle, .claude)
             case "rename": return (mock, .ok, nonActive, .idle, .claude)
@@ -326,7 +359,9 @@ enum Snapshot {
         let model = StatusModel(
             preview: status, liveness: liveness, inspected: inspected, phase: phase,
             tokens: tokens, tab: tab)
-        if variant == "config" || variant == "codex-config" { model.showConfig = true }
+        if variant == "config" || variant == "codex-config" || variant == "no-5h-config" {
+            model.showConfig = true
+        }
         // Armed-member removal confirm (§7), asked for from the row menu: it
         // opens inside the first armed chain member's account row.
         if variant == "remove-confirm" {
