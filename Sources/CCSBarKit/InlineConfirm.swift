@@ -39,11 +39,72 @@ struct InlineConfirm: View {
     }
 }
 
+/// The row's "which reset?" step, in the confirm's skeleton: the question,
+/// one button per offered reset (the listing's own words), then Cancel.
+/// Choosing spends nothing — it leads to the `InlineConfirm` naming that
+/// reset. Esc cancels.
+struct InlineChooser: View {
+    let message: String
+    let choices: [(id: String, title: String)]
+    let tint: Color
+    let onCancel: () -> Void
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(choices, id: \.id) { choice in
+                ChoiceRow(title: choice.title, tint: tint) { onChoose(choice.id) }
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel", action: onCancel)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(.top, 9)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1)
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+}
+
+/// One offered choice: `ActionRow`'s geometry and hover wash, outlined in the
+/// confirm's hue so it reads as a button inside the row. Plain-styled, so a
+/// headless `--snapshot` draws it (ImageRenderer can't draw native buttons).
+private struct ChoiceRow: View {
+    let title: String
+    let tint: Color
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.sub)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .padding(.vertical, 6).padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(hovering ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(tint.opacity(0.7), lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
 /// The armed confirm an account row owns, if any. Pure over the model's pending
 /// state so the routing (which row, which copy) is unit-tested.
 enum RowConfirm: Equatable {
     case delete(String)
     case reset(String)
+    case chooseReset(ResetChoices)
     case remove(String)
 
     @MainActor
@@ -53,6 +114,9 @@ enum RowConfirm: Equatable {
         }
         if model.pendingReset == name, let prompt = model.pendingResetPrompt {
             return .reset(prompt)
+        }
+        if model.pendingReset == name, let choices = model.pendingResetChoices {
+            return .chooseReset(choices)
         }
         if model.pendingRemoval == name, !model.pendingRemovalFromChain,
            let prompt = model.pendingRemovalPrompt
@@ -66,7 +130,7 @@ enum RowConfirm: Equatable {
     var tint: Color {
         switch self {
         case .delete: Theme.danger
-        case .reset: Theme.codex
+        case .reset, .chooseReset: Theme.codex
         case .remove: Theme.warning
         }
     }

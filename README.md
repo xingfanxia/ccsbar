@@ -61,12 +61,13 @@ card**: which window is spent (named from the daemon's own percentages when
 OpenAI's verdict no longer names one), when it resets, and — new with clauth's
 `codex_reset_credits` — how many **free rate-limit resets** OpenAI has banked
 for that account. Every codex row with one carries a reset badge, and
-right-clicking it offers **Use a usage-limit reset… (N left)**: a confirm
-opens inside that account's row, naming its banked count and current usage
-(delete and remove-from-chain confirm the same way, in the row that asked),
-then ccsbar
-spawns `clauth limit-reset <name> --yes` and shows clauth's own summary
-(windows reopened, resets left).
+right-clicking it offers **Use a usage-limit reset… (N left)**: ccsbar lists
+the account's resets (`clauth limit-reset <name> --list`, nothing spent); when
+several can be used the row asks which (label · what it resets · expiry), then
+a confirm opens inside that account's row naming the one reset and the current
+usage (delete and remove-from-chain confirm the same way, in the row that
+asked), and only then ccsbar spawns `clauth limit-reset <name> <id> --yes` and
+shows clauth's own summary (windows reopened, resets left).
 
 | | Overview | Codex | Codex, rate-limited |
 |---|---|---|---|
@@ -270,11 +271,15 @@ Implemented (the CBAR-4 "Preflight" redesign):
   `clauth start` session keeps refusing it and clauth's own refusal lands in the error
   banner verbatim.
 - **Use a codex usage-limit reset** — on a codex row with a banked reset, the
-  context-menu **"Use a usage-limit reset… (N left)"** arms a confirm banner (whose
-  reset, how many are left, current 5h/weekly usage, and that a used reset can't be
-  returned), then spawns `clauth limit-reset <name> --yes` — CLI-only, so it works with
-  the daemon down. Success shows clauth's summary and re-polls the account; a refusal
-  ("nothing to reset right now", "no longer available") lands in the error banner.
+  context-menu **"Use a usage-limit reset… (N left)"** runs `clauth limit-reset <name>
+  --list` (spends nothing). Only rows clauth's STATE reads `ready` with a whole id are
+  offered: one goes straight to the row's confirm, several are offered in the row to
+  choose from, none (or a failed listing) lands clauth's own words in the error banner.
+  The confirm names the reset (label, what it resets, expiry), the current 5h/weekly
+  usage, and that a used reset can't be returned; then ccsbar spawns `clauth
+  limit-reset <name> <id> --yes` with that id — CLI-only, so it works with the daemon
+  down. Success shows clauth's summary and re-polls the account; a refusal ("no longer
+  available") lands in the error banner.
 - **Inactive plans collapse** — accounts on a cancelled subscription (tier
   `canceled`) or a lapsed codex plan (tier `free`) fold into a quiet
   "N inactive accounts" disclosure at the foot of the list instead of taking a full

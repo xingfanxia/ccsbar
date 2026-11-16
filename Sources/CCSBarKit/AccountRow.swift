@@ -65,10 +65,10 @@ struct AccountRow: View {
                 fiveHourRow
                 secondaryRow()
             }
-            if model.resetInFlight == p.name {
+            if let busy = resetBusyText {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Using a usage-limit reset…").font(Theme.sub).foregroundStyle(.secondary)
+                    Text(busy).font(Theme.sub).foregroundStyle(.secondary)
                 }
                 .padding(.top, 2)
             } else if let confirm {
@@ -108,9 +108,17 @@ struct AccountRow: View {
         .accessibilityLabel(voiceOver)
     }
 
-    // MARK: - Inline confirm (delete / use a reset / remove from chain)
+    // MARK: - Inline confirm (delete / choose + use a reset / remove from chain)
 
     private var confirm: RowConfirm? { RowConfirm.armed(for: p.name, in: model) }
+
+    /// This row's running reset spawn, worded for its step: the listing
+    /// spends nothing, the spend does.
+    private var resetBusyText: String? {
+        if model.resetInFlight == p.name { return "Using a usage-limit reset…" }
+        if model.resetListInFlight == p.name { return "Reading usage-limit resets…" }
+        return nil
+    }
 
     @ViewBuilder
     private func inlineConfirm(_ confirm: RowConfirm) -> some View {
@@ -127,6 +135,12 @@ struct AccountRow: View {
                 message: prompt, action: "Use reset", tint: confirm.tint,
                 disabled: model.useResetBlocked,
                 onCancel: { model.cancelReset() }, onConfirm: { model.confirmReset() })
+        case .chooseReset(let choices):
+            InlineChooser(
+                message: choices.prompt,
+                choices: choices.offers.map { ($0.id, StatusModel.resetOfferLine($0)) },
+                tint: confirm.tint,
+                onCancel: { model.cancelReset() }, onChoose: { model.chooseReset($0) })
         case .remove(let prompt):
             InlineConfirm(
                 message: prompt, action: "Remove", tint: confirm.tint,

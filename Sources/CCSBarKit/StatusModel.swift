@@ -97,12 +97,27 @@ final class StatusModel: ObservableObject {
     /// The profile whose `clauth delete` spawn is currently running, or nil.
     /// Single-flight: the context-menu item disables while one is in flight.
     @Published var deleteInFlight: String?
-    /// The codex profile awaiting the USE-RESET confirm banner — spending a
-    /// banked usage-limit reset can't be undone, so the menu item only arms
-    /// this; the banner's "Use reset" is the deliberate step. `nil` ⇒ none.
-    @Published var pendingReset: String?
-    /// The profile whose `clauth limit-reset` spawn is currently running, or nil.
-    /// Single-flight, like `deleteInFlight`.
+    /// The codex profile whose row is asking which reset to use, or confirming
+    /// one — spending a banked usage-limit reset can't be undone, so the menu
+    /// item only lists them; the row's "Use reset" naming one is the
+    /// deliberate step. `nil` ⇒ none, and clearing it drops the listing too.
+    @Published var pendingReset: String? {
+        didSet {
+            if pendingReset == nil {
+                resetListing = []
+                chosenResetID = nil
+            }
+        }
+    }
+    /// The pending profile's `clauth limit-reset --list` table, every row as
+    /// listed; only its `spendable` rows are offered.
+    @Published var resetListing: [DaemonClient.LimitResetRow] = []
+    /// The reset the row's confirm names, or nil while it asks which.
+    @Published var chosenResetID: String?
+    /// The profile whose `clauth limit-reset --list` spawn is running, or nil.
+    @Published var resetListInFlight: String?
+    /// The profile whose `clauth limit-reset` spend spawn is currently running,
+    /// or nil. Single-flight, like `deleteInFlight`.
     @Published var resetInFlight: String?
     /// Count of config socket round-trips in flight (CBAR4-5 §7 pending shimmer) —
     /// the disclosure shows an honest "Applying…" while > 0. Cleared as each

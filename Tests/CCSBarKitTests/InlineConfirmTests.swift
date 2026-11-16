@@ -53,6 +53,7 @@ final class InlineConfirmTests: XCTestCase {
     func testEachConfirmCarriesItsSeverityHue() {
         XCTAssertEqual(RowConfirm.delete("").tint, Theme.danger)
         XCTAssertEqual(RowConfirm.reset("").tint, Theme.codex)
+        XCTAssertEqual(RowConfirm.chooseReset(ResetChoices(prompt: "", offers: [])).tint, Theme.codex)
         XCTAssertEqual(RowConfirm.remove("").tint, Theme.warning)
     }
 }

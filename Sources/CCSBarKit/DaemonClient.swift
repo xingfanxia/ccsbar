@@ -681,12 +681,145 @@ enum DaemonClient {
 
     // MARK: - Use a codex usage-limit reset (CLI-only)
 
-    /// The argv for spending one banked codex usage-limit reset: `--yes`
+    /// The argv that lists an account's banked resets and spends none.
+    /// `--list` rather than the bare form so the intent is on the command line.
+    /// Pure and unit-tested.
+    static func listResetsArgs(_ name: String) -> [String] {
+        ["limit-reset", name, "--list"]
+    }
+
+    /// The argv that spends the ONE reset `id` names: clauth no longer picks
+    /// a reset itself, the caller must name one from the listing. `--yes`
     /// because a non-TTY spawn can never answer the CLI confirm (clauth
     /// refuses a non-TTY run without it, before any network call) — the
-    /// panel's armed banner is the deliberate step. Pure and unit-tested.
-    static func useResetArgs(_ name: String) -> [String] {
-        ["limit-reset", name, "--yes"]
+    /// row's inline confirm naming that reset is the deliberate step. Pure
+    /// and unit-tested.
+    static func useResetArgs(_ name: String, id: String) -> [String] {
+        ["limit-reset", name, id, "--yes"]
+    }
+
+    /// One row of `clauth limit-reset <name> --list`'s table, each cell as
+    /// clauth printed it (trimmed). Codex and Claude accounts print the same
+    /// columns; only the cells' words differ.
+    struct LimitResetRow: Equatable, Sendable, Identifiable {
+        let id: String
+        let left: String
+        let state: String
+        let resets: String
+        let expires: String
+        let label: String
+
+        /// clauth cuts an over-wide cell with a trailing `...`. A cut id names
+        /// no reset, so sending it can only be refused — or worse, match
+        /// nothing we meant.
+        var idIsCut: Bool { id.hasSuffix("...") }
+
+        /// Offered for spending: clauth's STATE reads `ready` (every other
+        /// word — `used`, `cooldown …`, `paused`, `at limit only`,
+        /// `unavailable`, a server status — is a refusal clauth would make
+        /// anyway) and the id is whole.
+        var spendable: Bool { state == "ready" && !idIsCut }
+    }
+
+    /// The table out of a listing's stdout, or nil when it holds none (a
+    /// headline-only "no resets" answer, an error, an older clauth's format).
+    /// Columns are cut at the HEADER's start offsets, not split on spaces:
+    /// EXPIRES (`2026-12-01 04:25`), RESETS (`usage windows`) and LABEL hold
+    /// single spaces, and every column but LABEL is padded to its widest cell
+    /// with two spaces between columns. The table is plain ASCII, so
+    /// character offsets are cell offsets. Rows end at the first line that is
+    /// not one (a blank, a trailing `clauth:` note). A row whose id cell holds
+    /// whitespace means the offsets did not line up — the whole table is
+    /// rejected rather than any id guessed at. Pure and unit-tested.
+    static func parseResetTable(_ stdout: String) -> [LimitResetRow]? {
+        let lines = stdout.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let columns = ["ID", "LEFT", "STATE", "RESETS", "EXPIRES", "LABEL"]
+        for (index, line) in lines.enumerated() {
+            guard let starts = headerStarts(Array(line), columns) else { continue }
+            var rows: [LimitResetRow] = []
+            for rowLine in lines[(index + 1)...] {
+                let cells = Array(rowLine)
+                guard rowLine.hasPrefix("  "), cells.count > starts[5] else { break }
+                let cell = { (i: Int) -> String in
+                    let end = i + 1 < starts.count ? starts[i + 1] : cells.count
+                    return String(cells[starts[i]..<end]).trimmingCharacters(in: .whitespaces)
+                }
+                let row = LimitResetRow(
+                    id: cell(0), left: cell(1), state: cell(2),
+                    resets: cell(3), expires: cell(4), label: cell(5))
+                guard !row.id.isEmpty, !row.state.isEmpty,
+                      row.id.rangeOfCharacter(from: .whitespaces) == nil,
+                      // A cell boundary must fall on the padding, never inside a word.
+                      (1..<starts.count).allSatisfy({ cells[starts[$0] - 1] == " " })
+                else { return nil }
+                rows.append(row)
+            }
+            return rows
+        }
+        return nil
+    }
+
+    /// The start offset of each header word, or nil when `chars` is not the
+    /// table's header: two leading spaces, then exactly the six words in order.
+    /// A header word holds no space, so a word starts wherever a non-space
+    /// follows a space.
+    private static func headerStarts(_ chars: [Character], _ columns: [String]) -> [Int]? {
+        guard chars.starts(with: "  ") else { return nil }
+        let starts = chars.indices.filter { chars[$0] != " " && ($0 == 0 || chars[$0 - 1] == " ") }
+        let words = String(chars).split(separator: " ").map(String.init)
+        return words == columns && starts.count == columns.count ? starts : nil
+    }
+
+    /// How a `clauth limit-reset <name> --list` spawn resolved.
+    enum ResetListOutcome: Equatable, Sendable {
+        /// The table, every row as listed (spendable or not).
+        case listed([LimitResetRow])
+        /// No table: clauth's own words (an `Error:` line, the no-resets
+        /// headline, the exit status), display-ready.
+        case failed(String)
+        /// No clauth binary — nothing ran.
+        case unreachable
+    }
+
+    /// Classify a finished listing. An `Error:` line on EITHER stream fails it
+    /// even at exit 0 (a 429 has been seen printing `Error:` while the shell
+    /// reported success through a pipe), and so does a non-zero exit or a
+    /// signal. Otherwise no parsable table means no list: clauth's headline
+    /// ("no usage-limit resets available on 'x'") is the message. Pure and
+    /// unit-tested.
+    static func resetListOutcome(
+        name: String, status: Int32, signaled: Bool, stdout: String, stderr: String
+    ) -> ResetListOutcome {
+        if signaled {
+            return .failed("clauth limit-reset \(name) --list was stopped before it finished; no reset was used.")
+        }
+        let errorLine = (stderr + "\n" + stdout).split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.hasPrefix("Error:") }
+        if errorLine != nil || status != 0 {
+            return .failed(useResetFailureReason(stderr: stderr.isEmpty ? stdout : stderr, exitStatus: status))
+        }
+        if let rows = parseResetTable(stdout), !rows.isEmpty { return .listed(rows) }
+        return .failed(useResetSummary(stdout: stdout)
+            ?? "clauth listed no usage-limit resets on '\(name)'")
+    }
+
+    /// Past this a listing is presumed wedged. clauth bounds its one read at
+    /// ~15s.
+    private static let listResetsTimeout: Duration = .seconds(30)
+
+    /// Run `clauth limit-reset <name> --list`: one read, nothing spent.
+    static func listResets(_ name: String) async -> ResetListOutcome {
+        guard let bin = clauthBinary() else { return .unreachable }
+        switch await runCapturing(bin, listResetsArgs(name), timeout: listResetsTimeout) {
+        case .failed(let message):
+            return .failed("Couldn't run clauth: \(message)")
+        case .exited(let status, let signaled, let stdout, let stderr):
+            return resetListOutcome(
+                name: name, status: status, signaled: signaled,
+                stdout: String(decoding: stdout, as: UTF8.self),
+                stderr: String(decoding: stderr, as: UTF8.self))
+        }
     }
 
     /// How a `clauth limit-reset` spawn resolved. Its own type rather than
@@ -756,14 +889,15 @@ enum DaemonClient {
     /// finishes well inside it.
     private static let useResetTimeout: Duration = .seconds(60)
 
-    /// Run `clauth limit-reset <name> --yes`: clauth lists the account's banked
-    /// resets, picks the one expiring soonest, and consumes it. CLI-only, like
-    /// delete — the daemon socket carries no verb for it — and it works with
-    /// the daemon up or down. Never retried from here: a retry after an
-    /// unconfirmed outcome could spend a second reset.
-    static func useReset(_ name: String) async -> UseResetOutcome {
+    /// Run `clauth limit-reset <name> <id> --yes`: clauth re-reads the
+    /// account's list and consumes the reset `id` names (refusing one it no
+    /// longer lists or that is not ready). CLI-only, like delete — the daemon
+    /// socket carries no verb for it — and it works with the daemon up or
+    /// down. Never retried from here: a retry after an unconfirmed outcome
+    /// could spend a second reset.
+    static func useReset(_ name: String, id: String) async -> UseResetOutcome {
         guard let bin = clauthBinary() else { return .unreachable }
-        switch await runCapturing(bin, useResetArgs(name), timeout: useResetTimeout) {
+        switch await runCapturing(bin, useResetArgs(name, id: id), timeout: useResetTimeout) {
         case .failed(let message):
             // Never started, so nothing was spent.
             return .failed("Couldn't run clauth: \(message)")

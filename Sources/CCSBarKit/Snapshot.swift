@@ -338,7 +338,8 @@ enum Snapshot {
             case "codex-config": return (mock, .ok, nil, .idle, .codex)
             // The use-a-reset confirm armed on the first codex row with a banked
             // reset, and the notice a used one leaves behind.
-            case "reset-confirm", "reset-used": return (mock, .ok, nil, .idle, .codex)
+            // `reset-choose` is the row asking which of several to use.
+            case "reset-confirm", "reset-choose", "reset-used": return (mock, .ok, nil, .idle, .codex)
             case "delete-confirm": return (mock, .ok, nil, .idle, .claude)
             case "codex-stale-server":
                 return (fixtureWithStaleCodexServer(from: data) ?? mock, .ok, nil, .idle, .codex)
@@ -378,8 +379,24 @@ enum Snapshot {
                 name: "ax-codex-xfx", mode: .browser,
                 link: URL(string: "https://auth.openai.com/oauth/authorize?response_type=code"))
         }
-        if variant == "reset-confirm" {
-            model.pendingReset = mock.profiles.first(where: StatusModel.offersUseReset)?.name
+        if variant == "reset-confirm" || variant == "reset-choose",
+           let name = mock.profiles.first(where: StatusModel.offersUseReset)?.name
+        {
+            // A fixture listing, never a clauth spawn: two ready resets and a
+            // used one. The confirm variant has the first chosen.
+            let row = { (id: String, state: String, expires: String) in
+                DaemonClient.LimitResetRow(
+                    id: id, left: state == "ready" ? "1/1" : "0/1", state: state,
+                    resets: "usage windows", expires: expires, label: "Full reset")
+            }
+            model.armReset(name, listing: [
+                row("RateLimitResetCredit_0123456789abcdef0123456789abcdef", "ready", "2026-12-01 04:25"),
+                row("RateLimitResetCredit_fedcba9876543210fedcba9876543210", "ready", "2026-12-02 06:54"),
+                row("RateLimitResetCredit_00000000000000000000000000000000", "used", "2026-11-20 09:00"),
+            ])
+            if variant == "reset-confirm" {
+                model.chooseReset("RateLimitResetCredit_0123456789abcdef0123456789abcdef")
+            }
         }
         if variant == "reset-used" {
             // Set directly, not via `showNotice` — its auto-clear Task has no

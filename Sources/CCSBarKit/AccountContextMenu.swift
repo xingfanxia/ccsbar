@@ -45,8 +45,9 @@ struct AccountContextMenu: View {
 
         // Spend a banked codex usage-limit reset (`clauth limit-reset`). Only on a
         // codex row with a count above zero — the same rule as the row's reset
-        // chip. The item only ARMS the confirm banner; nothing is spent from
-        // the menu. CLI-only, so it works with the daemon down.
+        // chip. The item only LISTS the account's resets (`--list`, nothing
+        // spent); the row then asks which (when several) and confirms the one
+        // named. CLI-only, so it works with the daemon down.
         if StatusModel.offersUseReset(p), let available = p.codexResetCredits {
             Button(StatusModel.useResetMenuTitle(available)) {
                 model.requestReset(p.name)
