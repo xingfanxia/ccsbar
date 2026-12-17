@@ -173,4 +173,26 @@ final class FleetLabelImageTests: XCTestCase {
         XCTAssertTrue(columns[start..<number].contains(true), "third glyph is missing")
         XCTAssertTrue(columns[number...].contains(true), "third quota is missing")
     }
+
+    func testGeminiSpacingMatchesCodexWithTwoDigitsAndOneHundred() throws {
+        func spacing(_ fleet: FleetUsage) throws -> (left: CGFloat, gap: CGFloat) {
+            let image = try XCTUnwrap(FleetLabelImage.make(
+                fleet, remaining: false, showsBars: false, trailing: nil))
+            let columns = try inkedColumns(image)
+            let scale = CGFloat(columns.count) / image.size.width
+            let split = Int((FleetLabelImage.glyphBoxWidth * scale).rounded())
+            let left = try XCTUnwrap(columns[..<split].firstIndex(of: true))
+            let right = try XCTUnwrap(columns[..<split].lastIndex(of: true))
+            let digit = try XCTUnwrap(columns[split...].firstIndex(of: true))
+            return (CGFloat(left) / scale, CGFloat(digit - right - 1) / scale)
+        }
+
+        ProviderGlyph.resetCachesForTesting()
+        let reference = try spacing(FleetUsage(claude: nil, codex: 65))
+        for value in [100.0, 65.0] {
+            let gemini = try spacing(FleetUsage(claude: nil, codex: nil, gemini: value))
+            XCTAssertEqual(gemini.left, reference.left, accuracy: 1)
+            XCTAssertEqual(gemini.gap, reference.gap, accuracy: 1)
+        }
+    }
 }

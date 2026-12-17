@@ -45,25 +45,13 @@ enum ProviderGlyph {
         return image
     }
 
-    private static var inkCache: [Harness: NSRect] = [:]
+    private static var inkCache: [ProviderTab: NSRect] = [:]
 
-    /// The tight bounding box of the mark's actual ink, in the image's own
-    /// coordinates — everything outside it is transparent padding baked into
-    /// the SVG.
-    ///
-    /// The menu bar needs this. Drawn at its nominal size beside SF Symbols,
-    /// a brand mark whose art fills 13 of its 16 points reads as a shrunken
-    /// icon (AX, 2026-09-09: 「图标好小啊」), and the two brands do not carry
-    /// the same padding, so a single hand-tuned fudge factor would fix one and
-    /// break the other. Measuring it means a caller can fill the box it
-    /// reserved with ink instead of with margin.
-    ///
-    /// `nil` when the glyph is missing or entirely transparent; the caller
-    /// then draws the whole image and is no worse off than before.
-    static func inkBounds(for harness: Harness) -> NSRect? {
-        if let cached = inkCache[harness] { return cached }
-        guard let image = image(for: harness),
-              let tiff = image.tiffRepresentation,
+    /// SF Symbols and SVGs both carry transparent margins. Measure the
+    /// visible mark in image coordinates so each fills the same menu slot.
+    static func inkBounds(for provider: ProviderTab, image: NSImage) -> NSRect? {
+        if let cached = inkCache[provider] { return cached }
+        guard let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
               rep.pixelsWide > 0, rep.pixelsHigh > 0
         else { return nil }
@@ -84,7 +72,7 @@ enum ProviderGlyph {
             width: CGFloat(maxX - minX + 1) * sx,
             height: CGFloat(maxY - minY + 1) * sy
         )
-        inkCache[harness] = bounds
+        inkCache[provider] = bounds
         return bounds
     }
 

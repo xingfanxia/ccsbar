@@ -192,6 +192,12 @@ enum FleetLabelImage {
     /// item insets it, so 16 is the ceiling before the system scales the whole
     /// composite down and takes the numbers with it.
     private static let glyph: CGFloat = 16
+    // Measure the star at a larger size so rounding its thin tips to
+    // whole pixels doesn't shift the visible center of the 16pt mark.
+    private static let geminiMark = NSImage(
+        systemSymbolName: ProviderTab.gemini.symbol, accessibilityDescription: nil
+    )?.withSymbolConfiguration(.init(pointSize: glyph * 3, weight: .regular))
+
     /// The reserved glyph box, so a test can look at exactly the columns the
     /// brand mark owns rather than guessing at the layout.
     static var glyphBoxWidth: CGFloat { glyph }
@@ -260,13 +266,13 @@ enum FleetLabelImage {
         // nothing and removes the question.
         let marks: [ProviderTab: (NSImage, NSRect)] = groups.reduce(into: [:]) { acc, group in
             let provider = group.provider
-            if let harness = provider.harness, let mark = ProviderGlyph.image(for: harness) {
-                let ink = ProviderGlyph.inkBounds(for: harness) ?? NSRect(origin: .zero, size: mark.size)
-                acc[provider] = (mark, ink)
-            } else if provider == .gemini,
-                      let mark = NSImage(systemSymbolName: provider.symbol, accessibilityDescription: nil) {
-                acc[provider] = (mark, NSRect(origin: .zero, size: mark.size))
-            }
+            let mark = provider == .gemini
+                ? geminiMark
+                : provider.harness.flatMap { ProviderGlyph.image(for: $0) }
+            guard let mark else { return }
+            let ink = ProviderGlyph.inkBounds(for: provider, image: mark)
+                ?? NSRect(origin: .zero, size: mark.size)
+            acc[provider] = (mark, ink)
         }
 
         var width: CGFloat = 0
@@ -328,7 +334,11 @@ enum FleetLabelImage {
                 x += FleetBarsImage.width + barGap
             }
             let text = texts[i]
-            text.draw(at: NSPoint(x: x, y: (height - text.size().height) / 2))
+            // A leading 1 has an extra point of blank space in the fixed-width
+            // digit cell. Align visible edges without moving the next group.
+            let bearing = text.boundingRect(with: .zero, options: .usesDeviceMetrics).minX
+            let leading = max(0, bearing.rounded() - 1)
+            text.draw(at: NSPoint(x: x - leading, y: (height - text.size().height) / 2))
             x += ceil(text.size().width)
         }
         if let mark = trailingMark {
