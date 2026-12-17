@@ -39,7 +39,7 @@ each shown in both dark and light:
 ### The provider pages
 
 Use **⌘1–⌘4** for Overview, Claude, Codex and Gemini. **Overview** shows
-the active Claude and Codex accounts, their tiers and usage windows. The **Claude** page
+the active Claude, Codex and Gemini accounts with their usage windows when available. The **Claude** page
 is the full panel above; the **Codex** page brings codex account management to
 parity — switch (confirmed against the codex active slot), refresh, rename,
 re-authenticate (browser PKCE) or **re-capture** the login codex currently
@@ -68,10 +68,16 @@ asked), and only then ccsbar spawns `clauth limit-reset <name> <id> --yes` and
 shows clauth's own summary (windows reopened, resets left).
 
 **Gemini** manages Antigravity CLI through an agy-enabled clauth. Named
-profiles require agy 1.5.32 or later. Open the tab or choose **Refresh usage**
-to read the profile list and the inspected account's quota. Click a name to
-inspect its remaining quota by model group, including reset times when available.
-This works without the daemon. Gemini has no background poll or fallback chain.
+profiles require agy 1.5.32 or later. ccsbar reads quota at launch and every
+two minutes. The menu-bar sparkle shows the Gemini model group's weekly
+percentage, falling back to 5h when no weekly window exists. The tab bar
+shows the active account's 5h window first. Both follow **Count what's left**.
+The **Active, not pool** option limits the menu-bar reading to the selected
+profile. Otherwise it averages the available Gemini profiles.
+
+Click a name to inspect all its model groups and reset times. Recent readings
+stay visible while refreshing. **Refresh usage** requests a new reading.
+The Gemini tab works without the daemon and has no fallback chain.
 
 **Add Gemini account…** opens a browser sign-in for a new profile
 (`clauth login <name> --agy --new`). Only **Switch to this account** changes

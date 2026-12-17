@@ -31,6 +31,7 @@ final class StatusModel: ObservableObject {
     // Antigravity has a separate roster and no daemon polling or fallback chain.
     @Published var agy = AgyState()
     var agyRead: Task<Void, Never>?
+    var lastAgyPoll: (date: Date, activeOnly: Bool)?
 
     @Published private(set) var status: DaemonStatus?
     @Published private(set) var liveness: Liveness = .down
@@ -239,6 +240,9 @@ final class StatusModel: ObservableObject {
     var isHealthy: Bool { liveness == .ok }
 
     func reload() {
+        if !isPreview {
+            pollAgy(activeOnly: UserDefaults.standard.bool(forKey: FleetDisplay.activeOnlyKey))
+        }
         // The machine-token strip reads its OWN file on its OWN mtime gate, BEFORE the
         // status republish gate below — otherwise an unchanged status.json (the early
         // return) would freeze the token numbers even as tokens.json advances.

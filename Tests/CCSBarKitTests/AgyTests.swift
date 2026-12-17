@@ -148,4 +148,118 @@ final class AgyTests: XCTestCase {
         XCTAssertNil(model.agy.list)
         XCTAssertNil(model.agy.inspected)
     }
+
+    func testMenuFetchesBeforeOpeningAndReusesQuotaOnReopen() async {
+        let mock = MockAgy()
+        let run: AgyRunner = { await mock.run($0) }
+        let model = StatusModel(preview: nil, liveness: .down, tab: .claude)
+        let now = Date()
+        model.pollAgy(now: now, activeOnly: true, run: run)
+        await model.agyRead?.value
+        let fleet = FleetUsage.compute(nil, activeOnly: true, agy: model.agy)
+        XCTAssertEqual(fleet.gemini, 0)
+        XCTAssertEqual(fleet.geminiCount, 1)
+        XCTAssertEqual(model.agy.activeUsage?.fiveHour, 20)
+        XCTAssertEqual(FleetLabelImage.figures(fleet, remaining: true).map(\.shown), [100])
+        model.tab = .gemini
+        model.readAgy(mode: .panel, run: run)
+        XCTAssertNotNil(model.agy.usage, "presentation must not blank a warm reading")
+        await model.agyRead?.value
+        model.pollAgy(now: now.addingTimeInterval(4), activeOnly: true, run: run)
+        let warm = await mock.calls
+        XCTAssertEqual(warm, [.list, .usage("default"), .list])
+        model.pollAgy(now: now.addingTimeInterval(121), activeOnly: true, run: run)
+        await model.agyRead?.value
+        let updated = await mock.calls
+        XCTAssertEqual(updated, warm + [.list, .usage("default")])
+    }
+
+    func testPanelDoesNotRestartAnInFlightMenuProbe() async {
+        let model = StatusModel(preview: nil, tab: .overview)
+        let mock = MockAgy()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (pending, resume) = AsyncStream<Void>.makeStream()
+        let run: AgyRunner = { command in
+            if command == .usage("default") {
+                signal.finish()
+                for await _ in pending {}
+            }
+            return await mock.run(command)
+        }
+        model.pollAgy(activeOnly: true, run: run)
+        for await _ in started {}
+        model.tab = .gemini
+        model.readAgy(mode: .panel, run: run)
+        model.tab = .codex
+        resume.finish()
+        await model.agyRead?.value
+        XCTAssertNotNil(model.agy.activeUsage)
+        XCTAssertFalse(model.agy.loading)
+        let calls = await mock.calls
+        XCTAssertEqual(calls, [.list, .usage("default")])
+    }
+
+    func testGeminiWeeklyAndPoolIgnoreUnrelatedGroupsAndInspection() async {
+        let model = StatusModel(preview: nil, tab: .overview)
+        let run: AgyRunner = { command in
+            switch command {
+            case .list:
+                return Data(#"{"active":"default","profiles":["default","work","expired","other"]}"#.utf8)
+            case .usage("default"):
+                return Data(#"{"groups":[{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0}]},{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.2},{"window":"weekly","remaining_fraction":0.9}]}]}"#.utf8)
+            case .usage("work"):
+                return Data(#"{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.6}]}]}"#.utf8)
+            case .usage("other"):
+                return Data(#"{"groups":[{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0}]}]}"#.utf8)
+            default: return nil
+            }
+        }
+        model.pollAgy(activeOnly: false, run: run)
+        await model.agyRead?.value
+        let fleet = FleetUsage.compute(nil, agy: model.agy)
+        XCTAssertEqual(fleet.gemini, 25)
+        XCTAssertEqual(fleet.geminiCount, 2)
+        XCTAssertTrue(FleetUsage.sentence(fleet, remaining: true).contains("Gemini 75% of 2 accounts"))
+        model.tab = .gemini
+        model.readAgy(inspect: "work", reload: false, mode: .panel, run: run)
+        await model.agyRead?.value
+        XCTAssertEqual(model.agy.usage?.fiveHour, 40)
+        XCTAssertEqual(model.agy.activeUsage?.fiveHour, 80)
+        XCTAssertEqual(FleetUsage.compute(nil, activeOnly: true, agy: model.agy).gemini, 10)
+    }
+
+    func testInspectionDuringColdStartStillPopulatesTheMenu() async {
+        let model = StatusModel(preview: nil, tab: .gemini)
+        let mock = MockAgy()
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        model.pollAgy(activeOnly: true) { command in
+            if command == .usage("default") {
+                signal.finish()
+                try? await Task.sleep(for: .seconds(10))
+                return nil
+            }
+            return await mock.run(command)
+        }
+        for await _ in started {}
+        model.readAgy(inspect: "work", reload: false, mode: .panel) { await mock.run($0) }
+        await model.agyRead?.value
+        XCTAssertEqual(model.agy.inspected, "work")
+        XCTAssertNotNil(model.agy.activeUsage)
+        XCTAssertEqual(model.agy.list?.active, "default")
+    }
+
+    func testRefreshKeepsCurrentQuotaUntilItSettlesAndDropsFailedReadings() async {
+        let mock = MockAgy()
+        let model = StatusModel(preview: nil, tab: .gemini)
+        model.readAgy { await mock.run($0) }
+        await model.agyRead?.value
+        await mock.failCommands()
+        model.readAgy { await mock.run($0) }
+        XCTAssertTrue(model.agy.loading)
+        XCTAssertNotNil(model.agy.usage)
+        await model.agyRead?.value
+        XCTAssertFalse(model.agy.loading)
+        XCTAssertNil(model.agy.usage)
+        XCTAssertTrue(FleetUsage.compute(nil, agy: model.agy).isEmpty)
+    }
 }

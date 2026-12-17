@@ -99,14 +99,14 @@ final class FleetLabelImageTests: XCTestCase {
 
     func testEveryCountableHarnessGetsItsOwnFigure() {
         XCTAssertEqual(
-            FleetLabelImage.figures(both, remaining: false).map(\.harness),
+            FleetLabelImage.figures(both, remaining: false).map(\.provider),
             [.claude, .codex],
             "one harness dropped out of the label — this is the one-icon bug"
         )
         XCTAssertEqual(
             FleetLabelImage.figures(
                 FleetUsage(claude: nil, codex: 98.5, codexCount: 2), remaining: false
-            ).map(\.harness),
+            ).map(\.provider),
             [.codex],
             "a harness with no countable account is absent, never drawn as zero"
         )
@@ -153,5 +153,24 @@ final class FleetLabelImageTests: XCTestCase {
             columns[..<glyphBox].contains(true),
             "the brand glyph drew nothing on a cold render — only the numbers survived"
         )
+    }
+
+    func testGeminiAddsASparkleAndNumberToTheSameMenuBarImage() throws {
+        let all = FleetUsage(claude: 94, codex: 98.5, gemini: 21)
+        let figures = FleetLabelImage.figures(all, remaining: true)
+        XCTAssertEqual(figures.map(\.provider), [.claude, .codex, .gemini])
+        XCTAssertEqual(figures.map(\.shown), [6, 2, 79])
+        XCTAssertEqual(figures.map(\.fill), [6, 1.5, 79])
+        let narrow = try XCTUnwrap(FleetLabelImage.make(both, remaining: true, showsBars: false, trailing: nil))
+        let wide = try XCTUnwrap(FleetLabelImage.make(all, remaining: true, showsBars: false, trailing: nil))
+        let gemini = try XCTUnwrap(FleetLabelImage.make(
+            FleetUsage(claude: nil, codex: nil, gemini: 21), remaining: true, showsBars: false, trailing: nil))
+        XCTAssertGreaterThan(wide.size.width, narrow.size.width + gemini.size.width)
+        let columns = try inkedColumns(wide)
+        let scale = CGFloat(columns.count) / wide.size.width
+        let start = columns.count - Int(gemini.size.width * scale)
+        let number = start + Int(FleetLabelImage.glyphBoxWidth * scale)
+        XCTAssertTrue(columns[start..<number].contains(true), "third glyph is missing")
+        XCTAssertTrue(columns[number...].contains(true), "third quota is missing")
     }
 }

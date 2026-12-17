@@ -13,12 +13,15 @@ struct OverviewPage: View {
     var body: some View {
         VStack(spacing: 7) {
             ForEach(Harness.allCases, id: \.self) { harness in
-                HarnessCard(model: model, harness: harness, dead: dead)
+                HarnessCard(model: model, tab: harness == .codex ? .codex : .claude, dead: dead)
+                    .opacity(dead ? 0.6 : 1)
+            }
+            if model.agy.activeUsage?.gemini != nil {
+                HarnessCard(model: model, tab: .gemini, dead: false)
             }
         }
         .padding(.horizontal, 14)
         .padding(.top, 7)
-        .opacity(dead ? 0.6 : 1)
     }
 }
 
@@ -26,16 +29,16 @@ struct OverviewPage: View {
 /// card names the setup path and still navigates to the page that has the door.
 private struct HarnessCard: View {
     @ObservedObject var model: StatusModel
-    let harness: Harness
+    let tab: ProviderTab
     let dead: Bool
     @State private var hovering = false
     /// The same one preference the account rows and the menu bar read — the
     /// Overview's bars are the same figures, so they cannot read the other way.
     @AppStorage(FleetDisplay.remainingKey) private var showsRemaining = false
 
-    private var tab: ProviderTab { harness == .codex ? .codex : .claude }
-    private var active: ProfileStatus? { model.activeProfile(for: harness) }
-    private var count: Int { model.profiles(for: harness).count }
+    private var active: ProfileStatus? { tab.harness.flatMap { model.activeProfile(for: $0) } }
+    private var count: Int { tab.harness.map { model.profiles(for: $0).count } ?? 0 }
+    private var gemini: AgyUsage? { tab == .gemini ? model.agy.activeUsage : nil }
 
     var body: some View {
         Button { model.tab = tab } label: {
@@ -43,12 +46,16 @@ private struct HarnessCard: View {
                 header
                 if let active {
                     identityLine(active)
-                    bars(active)
+                    bars(five: active.fiveHour?.utilizationPct, seven: active.sevenDay?.utilizationPct,
+                         threshold: active.fallback?.threshold)
+                } else if let gemini, let name = model.agy.list?.active {
+                    Text(name).font(Theme.meta).fontWeight(.medium)
+                    bars(five: gemini.fiveHour, seven: gemini.weekly, threshold: nil)
                 } else if count > 0 {
                     Text("No active account — pick one on the \(tab.title) page.")
                         .font(Theme.fine).foregroundStyle(.secondary)
                 } else {
-                    Text(harness == .codex
+                    Text(tab == .codex
                          ? "No codex accounts yet — set up in the Codex tab."
                          : "No Claude accounts yet — set up in the Claude tab.")
                         .font(Theme.fine).foregroundStyle(.secondary)
@@ -79,8 +86,13 @@ private struct HarnessCard: View {
                 Text(tier).font(Theme.sub).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            Text(dead ? "as of \(model.frozenAge)" : "updated \(model.freshAge) ago")
-                .font(Theme.fine).foregroundStyle(.tertiary)
+            if tab == .gemini, let name = model.agy.list?.active, let reading = model.agy.readings[name] {
+                Text("updated \(reading.fetchedAt, style: .relative) ago")
+                    .font(Theme.fine).foregroundStyle(.tertiary)
+            } else {
+                Text(dead ? "as of \(model.frozenAge)" : "updated \(model.freshAge) ago")
+                    .font(Theme.fine).foregroundStyle(.tertiary)
+            }
             Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(.tertiary)
         }
     }
@@ -98,15 +110,11 @@ private struct HarnessCard: View {
 
     /// Only the windows that exist (codex is weekly-only since 2026-07 — a
     /// dashed phantom "5h —" bar would mislead more than a single honest 7d).
-    private func bars(_ active: ProfileStatus) -> some View {
+    private func bars(five: Double?, seven: Double?, threshold: Double?) -> some View {
         HStack(spacing: 12) {
-            if let five = active.fiveHour {
-                miniBar("5h", five.utilizationPct, threshold: active.fallback?.threshold)
-            }
-            if let seven = active.sevenDay {
-                miniBar("7d", seven.utilizationPct, threshold: nil)
-            }
-            if active.fiveHour == nil, active.sevenDay == nil {
+            if let five { miniBar("5h", five, threshold: threshold) }
+            if let seven { miniBar("7d", seven, threshold: nil) }
+            if five == nil, seven == nil {
                 Text("No usage data yet").font(Theme.fine).foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
             }
@@ -147,6 +155,12 @@ private struct HarnessCard: View {
                         + "\(FleetDisplay.shown(hero.utilizationPct, remaining: showsRemaining))"
                         + " percent \(FleetDisplay.axisWord(remaining: showsRemaining))"
                 )
+            }
+        } else if let gemini, let name = model.agy.list?.active {
+            parts.append("active \(name)")
+            if let pct = gemini.fiveHour ?? gemini.weekly {
+                let window = gemini.fiveHour == nil ? "weekly" : "session"
+                parts.append("\(window) \(FleetDisplay.shown(pct, remaining: showsRemaining)) percent \(FleetDisplay.axisWord(remaining: showsRemaining))")
             }
         } else {
             parts.append(count > 0 ? "no active account" : "no accounts yet")

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GeminiPage: View {
     @ObservedObject var model: StatusModel
+    @AppStorage(FleetDisplay.remainingKey) private var showsRemaining = false
     @State private var adding = false
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -60,8 +61,12 @@ struct GeminiPage: View {
             }
         }
         .padding(.horizontal, 19).padding(.top, 10)
-        .onAppear { if !model.isPreview { model.readAgy() } }
-        .onDisappear { model.agyRead?.cancel() }
+        .onAppear { if !model.isPreview { model.readAgy(mode: .panel) } }
+        .onDisappear {
+            // Stop tracking an inspected account when the panel closes.
+            // The in-flight result can still populate its own cache entry.
+            if !model.isPreview { model.agy.inspected = model.agy.list?.active }
+        }
     }
 
     private func profiles(_ list: AgyProfiles) -> some View {
@@ -69,7 +74,7 @@ struct GeminiPage: View {
             ForEach(list.profiles, id: \.self) { name in
                 let inspected = state.inspected == name
                 Button {
-                    if !inspected { model.readAgy(inspect: name, reload: false) }
+                    if !inspected { model.readAgy(inspect: name, reload: false, mode: .panel) }
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: list.active == name ? "checkmark.circle.fill" : "person.crop.circle")
@@ -117,14 +122,17 @@ struct GeminiPage: View {
     }
 
     @ViewBuilder private func quota(for name: String) -> some View {
-        if state.loading {
-            Text("Checking quota…").font(Theme.sub).foregroundStyle(.secondary)
-        } else if let usage = state.usage, usage.groups.contains(where: { !$0.buckets.isEmpty }) {
+        if let usage = state.usage, usage.groups.contains(where: { !$0.buckets.isEmpty }) {
             ViewThatFits(in: .vertical) {
                 groups(usage)
                 ScrollView { groups(usage) }
             }
             .frame(maxHeight: 260)
+        } else if state.loading {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small)
+                Text("Checking quota…").font(Theme.sub).foregroundStyle(.secondary)
+            }
         } else {
             Text(name == "default"
                 ? "Quota unavailable. If signed out, run agy login in Terminal, then refresh usage."
@@ -145,8 +153,8 @@ struct GeminiPage: View {
                         HStack(spacing: 8) {
                             Text(bucket.window == "weekly" ? "Weekly" : bucket.window)
                                 .font(Theme.sub).frame(width: 54, alignment: .leading)
-                            UsageBar(pct: bucket.spent, color: Theme.usageColor(bucket.spent), remaining: true)
-                            UsageFigure(pct: bucket.spent, remaining: true, font: Theme.body.monospacedDigit())
+                            UsageBar(pct: bucket.spent, color: Theme.usageColor(bucket.spent), remaining: showsRemaining)
+                            UsageFigure(pct: bucket.spent, remaining: showsRemaining, font: Theme.body.monospacedDigit())
                                 .frame(width: 66, alignment: .trailing)
                             Text(Theme.resetHint(bucket.resetTime) ?? "")
                                 .font(Theme.fine).foregroundStyle(.secondary)

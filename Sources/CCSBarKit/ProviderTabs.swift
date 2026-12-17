@@ -130,7 +130,9 @@ struct ProviderTabBar: View {
         // white-on-translucent-white there (length still carries the number);
         // hidden only on tabs with no active account.
         let active = tab.harness.flatMap { model.activeProfile(for: $0) }
-        let pct = active?.heroWindow?.utilizationPct
+        let pct = tab == .gemini
+            ? model.agy.activeUsage?.fiveHour ?? model.agy.activeUsage?.weekly
+            : active?.heroWindow?.utilizationPct
         UsageBar(
             pct: pct ?? 0,
             color: selected

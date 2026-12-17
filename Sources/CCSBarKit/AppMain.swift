@@ -83,7 +83,7 @@ private struct MenuBarLabel: View {
             rotationFlash: model.rotationFlash,
             now: Date()
         )
-        let fleet = FleetUsage.compute(model.status, activeOnly: showsActiveOnly)
+        let fleet = FleetUsage.compute(model.status, activeOnly: showsActiveOnly, agy: model.agy)
         // FLEET-1: on the ordinary rungs the label is about the POOL, not the
         // account you happen to be on — one figure per harness, each led by
         // that harness's own brand glyph so the two can never be read the wrong
@@ -103,7 +103,8 @@ private struct MenuBarLabel: View {
         // copy behind on the exceptional rungs, which draw their own trailing
         // symbol from the same field.
         let trailing = showsDisarmed ? spec.trailingSymbol : nil
-        let poolLabel = spec.showsFleetBars
+        // A Gemini-only installation needs no Claude/Codex daemon.
+        let poolLabel = (spec.showsFleetBars || (model.status == nil && fleet.gemini != nil))
             ? FleetLabelImage.make(
                 fleet,
                 remaining: showsRemaining,

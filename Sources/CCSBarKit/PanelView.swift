@@ -161,8 +161,14 @@ struct PanelView: View {
     private func actions(dead: Bool) -> some View {
         VStack(spacing: 1) {
             ActionRow(icon: "arrow.clockwise", title: "Refresh usage") {
-                if model.tab == .gemini { model.readAgy(inspect: model.agy.inspected) }
-                else { model.refresh() }
+                if model.tab == .gemini {
+                    model.readAgy(inspect: model.agy.inspected)
+                } else {
+                    model.refresh()
+                    if model.tab == .overview, !model.agy.loading {
+                        model.readAgy(mode: .menu(activeOnly: fleetShowsActiveOnly))
+                    }
+                }
             }
             .disabled(dead || (model.tab == .gemini && (model.agy.loading || model.agy.switching)))
             .keyboardShortcut("r", modifiers: [])

@@ -50,30 +50,82 @@ struct AgyUsage: Decodable {
         var spent: Double { 100 - 100 * remainingFraction }
     }
     let groups: [Group]
+
+    // Third-party models have their own limits. Never substitute those for
+    // Gemini, even when agy returns them first.
+    var gemini: Group? {
+        groups.first { $0.name.lowercased().split(separator: " ").first == "gemini" }
+    }
+
+    var weekly: Double? { gemini?.buckets.first { $0.window == "weekly" }?.spent }
+    var fiveHour: Double? { gemini?.buckets.first { $0.window == "5h" }?.spent }
 }
 
 struct AgyState {
+    struct Reading {
+        let usage: AgyUsage
+        let fetchedAt: Date
+    }
+
     var list: AgyProfiles?
     var inspected: String?
-    var usage: AgyUsage?
+    var readings: [String: Reading] = [:]
     var loading = false
     var switching = false
+
+    var usage: AgyUsage? { inspected.flatMap { readings[$0]?.usage } }
+    var activeUsage: AgyUsage? { list.flatMap { readings[$0.active]?.usage } }
+
+    func pool(activeOnly: Bool) -> (spent: Double?, count: Int) {
+        guard let list else { return (nil, 0) }
+        let names = activeOnly ? [list.active] : list.profiles
+        let values = names.compactMap { name -> Double? in
+            guard let usage = readings[name]?.usage else { return nil }
+            return usage.weekly ?? usage.fiveHour
+        }
+        guard !values.isEmpty else { return (nil, 0) }
+        return (values.reduce(0, +) / Double(values.count), values.count)
+    }
 }
 
 typealias AgyRunner = @Sendable (AgyCommand) async -> Data?
 
+enum AgyRefresh {
+    case panel
+    case manual
+    case menu(activeOnly: Bool)
+}
+
 extension StatusModel {
-    /// Opening and refreshing re-read the roster. A row click only requests that
-    /// profile's quota. A late response must never appear under a different name.
+    private static let agyInterval: TimeInterval = 120
+
+    // Share the existing four-second heartbeat. Reading a quota can take
+    // several seconds, so only one pass runs at a time, even on wake.
+    func pollAgy(now: Date = Date(), activeOnly: Bool, run: @escaping AgyRunner = DaemonClient.runAgy) {
+        guard agyRead == nil, loginInFlight == nil, !agy.switching else { return }
+        if let last = lastAgyPoll, last.activeOnly == activeOnly,
+           (0..<Self.agyInterval).contains(now.timeIntervalSince(last.date)) { return }
+        lastAgyPoll = (now, activeOnly)
+        readAgy(mode: .menu(activeOnly: activeOnly), run: run)
+    }
+
+    /// The menu owns these reads. Closing a panel must neither cancel a
+    /// pending result nor force the next open to start from an empty screen.
     func readAgy(inspect name: String? = nil, reload: Bool = true, expectingActive: String? = nil,
-                 run: @escaping AgyRunner = DaemonClient.runAgy) {
-        guard tab == .gemini, !agy.switching else { return }
+                 mode: AgyRefresh = .manual, run: @escaping AgyRunner = DaemonClient.runAgy) {
+        guard !agy.switching else { return }
+        if case .panel = mode, name == nil, agyRead != nil { return }
         agyRead?.cancel()
         agy.loading = true
-        agy.usage = nil
-        if reload { agy.list = nil }
         agyRead = Task {
+            defer {
+                if !Task.isCancelled {
+                    agy.loading = false
+                    agyRead = nil
+                }
+            }
             guard !Task.isCancelled else { return }
+            let previousActive = agy.list?.active
             if reload {
                 let data = await run(.list)
                 guard !Task.isCancelled else { return }
@@ -91,12 +143,40 @@ extension StatusModel {
             if let expectingActive, list.active != expectingActive {
                 showError("Gemini has \(list.active) selected. Switch to \(expectingActive) again to use it.")
             }
-            let target = name.flatMap { list.profiles.contains($0) ? $0 : nil } ?? list.active
+            let now = Date()
+            agy.readings = agy.readings.filter {
+                list.profiles.contains($0.key) && (0..<Self.agyInterval * 2).contains(now.timeIntervalSince($0.value.fetchedAt))
+            }
+            var target = name.flatMap { list.profiles.contains($0) ? $0 : nil } ?? list.active
+            var others: [String] = []
+            switch mode {
+            case .menu(let activeOnly):
+                if tab == .gemini, let inspected = agy.inspected,
+                   inspected != previousActive, list.profiles.contains(inspected) {
+                    target = inspected
+                }
+                others = (activeOnly ? [list.active] : list.profiles).filter { $0 != target }
+            case .panel:
+                // A click during the first fetch may have interrupted the
+                // active account's query. Finish it after the inspected row.
+                if target != list.active, agy.activeUsage == nil { others = [list.active] }
+            case .manual:
+                break
+            }
             agy.inspected = target
-            let data = await run(.usage(target))
-            guard !Task.isCancelled else { return }
-            agy.usage = data.flatMap { try? JSONDecoder().decode(AgyUsage.self, from: $0) }
-            agy.loading = false
+            for profile in [target] + others {
+                guard !Task.isCancelled else { return }
+                if case .panel = mode, let sample = agy.readings[profile],
+                   now.timeIntervalSince(sample.fetchedAt) < Self.agyInterval {
+                    if profile == target { agy.loading = false }
+                    continue
+                }
+                let data = await run(.usage(profile))
+                guard !Task.isCancelled else { return }
+                let usage = data.flatMap { try? JSONDecoder().decode(AgyUsage.self, from: $0) }
+                agy.readings[profile] = usage.map { .init(usage: $0, fetchedAt: Date()) }
+                if profile == target { agy.loading = false }
+            }
         }
     }
 

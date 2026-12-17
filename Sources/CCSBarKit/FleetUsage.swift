@@ -52,6 +52,9 @@ struct FleetUsage: Equatable, Sendable {
     /// Mean spent-ness of the Codex pool, 0…100, and how many accounts.
     let codex: Double?
     let codexCount: Int
+    /// The Gemini model group from agy, independent of the daemon's rosters.
+    let gemini: Double?
+    let geminiCount: Int
     /// Accounts with a usage window that were LEFT OUT — an expired login or a
     /// lapsed plan. Named in the tooltip because the figure is "of everything
     /// you can actually use", and an operator who owns seven accounts and sees
@@ -63,20 +66,27 @@ struct FleetUsage: Equatable, Sendable {
         claudeCount: Int = 0,
         codex: Double?,
         codexCount: Int = 0,
+        gemini: Double? = nil,
+        geminiCount: Int = 0,
         excluded: Int = 0
     ) {
         self.claude = claude
         self.claudeCount = claudeCount
         self.codex = codex
         self.codexCount = codexCount
+        self.gemini = gemini
+        self.geminiCount = geminiCount
         self.excluded = excluded
     }
 
     /// Whether there is anything at all to draw.
-    var isEmpty: Bool { claude == nil && codex == nil }
+    var isEmpty: Bool { claude == nil && codex == nil && gemini == nil }
 
-    static func compute(_ status: DaemonStatus?, activeOnly: Bool = false) -> FleetUsage {
-        guard let status else { return FleetUsage(claude: nil, codex: nil) }
+    static func compute(_ status: DaemonStatus?, activeOnly: Bool = false, agy: AgyState = .init()) -> FleetUsage {
+        let gemini = agy.pool(activeOnly: activeOnly)
+        guard let status else {
+            return FleetUsage(claude: nil, codex: nil, gemini: gemini.spent, geminiCount: gemini.count)
+        }
         func members(_ harness: Harness) -> [ProfileStatus] {
             let rows = status.profiles.filter { $0.harnessKind == harness }
             guard activeOnly else { return rows }
@@ -98,6 +108,7 @@ struct FleetUsage: Equatable, Sendable {
         return FleetUsage(
             claude: cc.0, claudeCount: cc.1,
             codex: cx.0, codexCount: cx.1,
+            gemini: gemini.spent, geminiCount: gemini.count,
             excluded: excluded
         )
     }
@@ -132,6 +143,7 @@ struct FleetUsage: Equatable, Sendable {
         let parts = [
             ("Claude", fleet.claude, fleet.claudeCount),
             ("Codex", fleet.codex, fleet.codexCount),
+            ("Gemini", fleet.gemini, fleet.geminiCount),
         ].compactMap { label, pct, n -> String? in
             guard let pct else { return nil }
             let shown = FleetDisplay.shown(pct, remaining: remaining)
@@ -195,7 +207,7 @@ enum FleetLabelImage {
     /// and a bar filling on the opposite axis from the number beside it — and
     /// neither is assertable from a rendered bitmap without pixel archaeology.
     struct Figure: Equatable {
-        let harness: Harness
+        let provider: ProviderTab
         let shown: Int
         let fill: Double
     }
@@ -204,11 +216,12 @@ enum FleetLabelImage {
     /// countable account is absent, never a zero.
     nonisolated static func figures(_ fleet: FleetUsage, remaining: Bool) -> [Figure] {
         [
-            fleet.claude.map { (Harness.claude, $0) },
-            fleet.codex.map { (Harness.codex, $0) },
-        ].compactMap { $0 }.map { harness, pct in
+            fleet.claude.map { (ProviderTab.claude, $0) },
+            fleet.codex.map { (ProviderTab.codex, $0) },
+            fleet.gemini.map { (ProviderTab.gemini, $0) },
+        ].compactMap { $0 }.map { provider, pct in
             Figure(
-                harness: harness,
+                provider: provider,
                 shown: FleetDisplay.shown(pct, remaining: remaining),
                 fill: FleetDisplay.value(pct, remaining: remaining)
             )
@@ -245,12 +258,15 @@ enum FleetLabelImage {
         // lock is a nesting AppKit does not promise anything about. It has not
         // been caught misbehaving here; keeping the work outside the lock costs
         // nothing and removes the question.
-        let marks: [Harness: (NSImage, NSRect)] = groups.reduce(into: [:]) { acc, group in
-            guard acc[group.harness] == nil, let mark = ProviderGlyph.image(for: group.harness)
-            else { return }
-            let ink = ProviderGlyph.inkBounds(for: group.harness)
-                ?? NSRect(origin: .zero, size: mark.size)
-            acc[group.harness] = (mark, ink)
+        let marks: [ProviderTab: (NSImage, NSRect)] = groups.reduce(into: [:]) { acc, group in
+            let provider = group.provider
+            if let harness = provider.harness, let mark = ProviderGlyph.image(for: harness) {
+                let ink = ProviderGlyph.inkBounds(for: harness) ?? NSRect(origin: .zero, size: mark.size)
+                acc[provider] = (mark, ink)
+            } else if provider == .gemini,
+                      let mark = NSImage(systemSymbolName: provider.symbol, accessibilityDescription: nil) {
+                acc[provider] = (mark, NSRect(origin: .zero, size: mark.size))
+            }
         }
 
         var width: CGFloat = 0
@@ -268,7 +284,7 @@ enum FleetLabelImage {
         var x: CGFloat = 0
         for (i, group) in groups.enumerated() {
             if i > 0 { x += groupGap }
-            if let (mark, ink) = marks[group.harness] {
+            if let (mark, ink) = marks[group.provider] {
                 // Draw the mark's INK to fill the reserved box, not the whole
                 // image: the brand SVGs carry transparent padding, and at their
                 // nominal size they read as shrunken next to the SF Symbols on
@@ -291,7 +307,7 @@ enum FleetLabelImage {
                 // A missing brand asset must never drop a harness from the
                 // label; the letter keeps both figures distinguishable.
                 let letter = NSAttributedString(
-                    string: group.harness == .codex ? "X" : "C",
+                    string: group.provider == .codex ? "X" : String(group.provider.title.prefix(1)),
                     attributes: attributes
                 )
                 letter.draw(at: NSPoint(x: x, y: (height - letter.size().height) / 2))
