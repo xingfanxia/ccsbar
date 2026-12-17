@@ -23,6 +23,8 @@ enum Theme {
     /// claude keeps its terracotta — one brand hue per provider, per the map.
     static let codex = Color(.sRGB, red: 73.0 / 255, green: 163.0 / 255, blue: 176.0 / 255)
 
+    static let gemini = Color(.sRGB, red: 0.31, green: 0.33, blue: 0.78)
+
     // HEADROOM/HEALTH as light/dark DYNAMIC pairs (Catppuccin Latte in light,
     // Mocha in dark) — fixes the 1.3–2.3:1 light-mode contrast failures the flat
     // Mocha hues had. green = live/healthy, amber = nearing, red = at/over.

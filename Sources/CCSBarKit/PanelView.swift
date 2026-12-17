@@ -3,10 +3,10 @@ import SwiftUI
 
 /// The menu-bar dropdown, hosted in `MenuBarExtra(.window)`. Since TABS-1 the
 /// panel is a tab ROUTER (codexbar-style): global banners → the provider tab bar
-/// (Overview / Claude / Codex) → the selected page → the shared actions rows.
+/// (Overview / Claude / Codex / Gemini) → the selected page → the shared actions rows.
 /// The per-harness pages keep the CBAR-4 "Preflight" anatomy (design §2): strip →
 /// account LIST (inspect-first) → detail card → chain rail → config disclosure.
-/// Data comes from `status.json` via `StatusModel`; edits go to the socket.
+/// Gemini uses the clauth CLI independently of the daemon and its socket.
 struct PanelView: View {
     /// The menu-bar figure knobs (FLEET-1). `@AppStorage` in a View, never in
     /// an `ObservableObject` — see `FleetDisplay`.
@@ -18,13 +18,17 @@ struct PanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            switch model.liveness {
-            case .outOfDate(let schema):
-                outOfDateState(schema)
-            case .down:
-                emptyState
-            case .ok, .stalled:
-                if let status = model.status { populated(status) } else { emptyState }
+            header
+            switch model.tab {
+            case .overview:
+                daemonPage { status, dead in OverviewPage(model: model, status: status, dead: dead) }
+            case .claude:
+                daemonPage(claudePage)
+            case .codex:
+                daemonPage(codexPage)
+            case .gemini:
+                GeminiPage(model: model)
+                footer(dead: false)
             }
         }
         .frame(width: 420)
@@ -43,8 +47,7 @@ struct PanelView: View {
     // MARK: - Populated panel: banners → tab bar → page → actions
 
     @ViewBuilder
-    private func populated(_ status: DaemonStatus) -> some View {
-        let dead = model.liveness.isStalled
+    private var header: some View {
         // Global banners: model-wide states that must be visible from ANY page —
         // a rejected config edit or a finished command's notice, an in-flight
         // login, and the rename/add editors (TextFields need a stable focus
@@ -70,19 +73,32 @@ struct PanelView: View {
         }
         ProviderTabBar(model: model)
         Divider().padding(.horizontal, 14).padding(.top, 7)
-        switch model.tab {
-        case .overview:
-            OverviewPage(model: model, status: status, dead: dead)
-        case .claude:
-            claudePage(status, dead: dead)
-        case .codex:
-            codexPage(status, dead: dead)
+    }
+
+    @ViewBuilder
+    private func daemonPage<Content: View>(_ page: (DaemonStatus, Bool) -> Content) -> some View {
+        switch model.liveness {
+        case .outOfDate(let schema):
+            outOfDateState(schema)
+        case .down:
+            emptyState
+        case .ok, .stalled:
+            if let status = model.status {
+                page(status, model.liveness.isStalled)
+                if let skew = model.versionSkew {
+                    Text("daemon clauth \(skew); ccsbar targets \(StatusModel.expectedClauthVersion)")
+                        .font(Theme.micro).foregroundStyle(.secondary)
+                        .padding(.horizontal, 19).padding(.top, 7)
+                }
+                footer(dead: model.liveness.isStalled)
+            } else {
+                emptyState
+            }
         }
-        if let skew = model.versionSkew {
-            Text("daemon clauth \(skew); ccsbar targets \(StatusModel.expectedClauthVersion)")
-                .font(Theme.micro).foregroundStyle(.secondary)
-                .padding(.horizontal, 19).padding(.top, 7)
-        }
+    }
+
+    @ViewBuilder
+    private func footer(dead: Bool) -> some View {
         Divider().padding(.horizontal, 14).padding(.vertical, 10)
         actions(dead: dead)
     }
@@ -144,9 +160,12 @@ struct PanelView: View {
 
     private func actions(dead: Bool) -> some View {
         VStack(spacing: 1) {
-            ActionRow(icon: "arrow.clockwise", title: "Refresh usage") { model.refresh() }
-                .disabled(dead)
-                .keyboardShortcut("r", modifiers: [])
+            ActionRow(icon: "arrow.clockwise", title: "Refresh usage") {
+                if model.tab == .gemini { model.readAgy(inspect: model.agy.inspected) }
+                else { model.refresh() }
+            }
+            .disabled(dead || (model.tab == .gemini && (model.agy.loading || model.agy.switching)))
+            .keyboardShortcut("r", modifiers: [])
             // The options grid. Two to a row, leading checkboxes.
             //
             // They were four full-width switch rows whose labels all began
@@ -195,9 +214,10 @@ struct PanelView: View {
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 8)
-            ActionRow(icon: "power", title: "Quit ccsbar · daemon keeps running") { NSApp.terminate(nil) }
+            let quit = model.tab == .gemini ? "Quit ccsbar" : "Quit ccsbar · daemon keeps running"
+            ActionRow(icon: "power", title: quit) { NSApp.terminate(nil) }
                 .keyboardShortcut("q", modifiers: .command)
-                .help("The clauth daemon keeps running — auto-switch continues.")
+                .help(model.tab == .gemini ? "Quit ccsbar" : "The clauth daemon keeps running — auto-switch continues.")
         }
         .padding(.horizontal, 10)
     }
@@ -250,7 +270,7 @@ struct PanelView: View {
             Divider().padding(.vertical, 7)
             ActionRow(icon: "power", title: "Quit ccsbar") { NSApp.terminate(nil) }
         }
-        .padding(.horizontal, 19)
+        .padding(.horizontal, 19).padding(.top, 10)
     }
 
     private var emptyState: some View {
@@ -262,7 +282,7 @@ struct PanelView: View {
             Divider().padding(.vertical, 7)
             ActionRow(icon: "power", title: "Quit ccsbar") { NSApp.terminate(nil) }
         }
-        .padding(.horizontal, 19)
+        .padding(.horizontal, 19).padding(.top, 10)
     }
 }
 

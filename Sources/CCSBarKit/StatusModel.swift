@@ -28,6 +28,10 @@ final class StatusModel: ObservableObject {
         var isStalled: Bool { if case .stalled = self { return true }; return false }
     }
 
+    // Antigravity has a separate roster and no daemon polling or fallback chain.
+    @Published var agy = AgyState()
+    var agyRead: Task<Void, Never>?
+
     @Published private(set) var status: DaemonStatus?
     @Published private(set) var liveness: Liveness = .down
     /// The selected provider page (TABS-1). Persisted manually through UserDefaults
@@ -392,6 +396,7 @@ final class StatusModel: ObservableObject {
     /// the claude resolution — it has no detail card, but the menu-bar machinery
     /// still reads claude truth through here-adjacent paths).
     var inspected: ProfileStatus? {
+        guard tab != .gemini else { return nil }
         if let name = inspectedName, let p = status?.profiles.first(where: { $0.name == name }) {
             return p
         }

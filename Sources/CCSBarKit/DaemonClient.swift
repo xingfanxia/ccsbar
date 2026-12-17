@@ -553,6 +553,12 @@ enum DaemonClient {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: bin)
         proc.arguments = loginArgs(name, newOnly: newOnly, codex: codex, browser: browser)
+        return await runLogin(proc, onLink: onLink)
+    }
+
+    private static func runLogin(
+        _ proc: Process, onLink: (@Sendable (URL) -> Void)? = nil
+    ) async -> CommandOutcome {
         let stdout = onLink.map { watchForLoginLink(proc, onLink: $0) }
         return await withCheckedContinuation { (cont: CheckedContinuation<CommandOutcome, Never>) in
             proc.terminationHandler = { p in
@@ -909,7 +915,34 @@ enum DaemonClient {
         }
     }
 
-    // MARK: - Captured spawn (shared by delete and limit-reset)
+    // Gemini is CLI-only. The menu-bar app doesn't inherit the shell's PATH.
+    // Never forward login output, including browser URLs, to the panel or logs.
+    static func runAgy(_ command: AgyCommand) async -> Data? {
+        guard let bin = clauthBinary() else { return nil }
+        var environment = ProcessInfo.processInfo.environment
+        let local = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin").path
+        environment["PATH"] = [local, "/opt/homebrew/bin", "/usr/local/bin",
+                               environment["PATH"] ?? "/usr/bin:/bin"].joined(separator: ":")
+        if case .add = command {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: bin)
+            proc.arguments = command.arguments
+            proc.environment = environment
+            proc.standardInput = FileHandle.nullDevice
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            guard case .ok = await runLogin(proc) else { return nil }
+            return Data()
+        }
+        // Allow for clauth's version check (5s) and usage (35s) or login status (10s).
+        let timeout: Duration = if case .usage = command { .seconds(45) } else { .seconds(20) }
+        switch await runCapturing(bin, command.arguments, timeout: timeout, environment: environment) {
+        case .exited(0, false, let output, _): return output
+        default: return nil
+        }
+    }
+
+    // MARK: - Captured spawn (shared by delete, limit-reset and agy)
 
     /// One `clauth` spawn whose output we read: it never started, or it exited
     /// — normally or by a signal, the watchdog's included — with both streams
@@ -929,10 +962,13 @@ enum DaemonClient {
     /// so one wedged spawn would disable its verb for every account until the
     /// app restarts. A watchdog SIGTERMs the child past `timeout` for the same
     /// reason; the termination handler then fires normally and reports it.
-    static func runCapturing(_ bin: String, _ args: [String], timeout: Duration) async -> Captured {
+    static func runCapturing(
+        _ bin: String, _ args: [String], timeout: Duration, environment: [String: String]? = nil
+    ) async -> Captured {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: bin)
         proc.arguments = args
+        if let environment { proc.environment = environment }
         let stdout = Pipe()
         let stderr = Pipe()
         proc.standardOutput = stdout

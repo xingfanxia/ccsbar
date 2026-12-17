@@ -4,13 +4,14 @@ import SwiftUI
 /// page plus one management page per harness. Tabs exist only for harnesses clauth
 /// actually supports — no dead chrome for providers it can't switch.
 enum ProviderTab: String, CaseIterable, Sendable {
-    case overview, claude, codex
+    case overview, claude, codex, gemini
 
     var title: String {
         switch self {
         case .overview: return "Overview"
         case .claude: return "Claude"
         case .codex: return "Codex"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -21,13 +22,14 @@ enum ProviderTab: String, CaseIterable, Sendable {
         case .overview: return "square.grid.2x2"
         case .claude: return "sparkle"
         case .codex: return "hexagon"
+        case .gemini: return "sparkle"
         }
     }
 
-    /// The harness a tab manages; nil for the Overview glance page.
+    /// Only daemon-backed pages have a Harness. Gemini uses the agy CLI.
     var harness: Harness? {
         switch self {
-        case .overview: return nil
+        case .overview, .gemini: return nil
         case .claude: return .claude
         case .codex: return .codex
         }
@@ -41,6 +43,7 @@ enum ProviderTab: String, CaseIterable, Sendable {
         case .overview: return nil
         case .claude: return Theme.accent
         case .codex: return Theme.codex
+        case .gemini: return Theme.gemini
         }
     }
 
@@ -54,6 +57,7 @@ enum ProviderTab: String, CaseIterable, Sendable {
         case .overview: return nil
         case .claude: return Theme.actVerb
         case .codex: return Theme.codex
+        case .gemini: return Theme.gemini
         }
     }
 
@@ -63,7 +67,7 @@ enum ProviderTab: String, CaseIterable, Sendable {
     static let persistenceKey = "providerTab"
 }
 
-/// The codexbar-style top tab bar: three equal segments (glyph + label), the
+/// The codexbar-style top tab bar: four equal segments (glyph + label), the
 /// selected one filled in the accent wash, and — the signature detail — a small
 /// usage-colored underline bar per harness tab showing that harness's ACTIVE
 /// account 5h burn, so "which agent is near its limit" is answered without
@@ -108,7 +112,7 @@ struct ProviderTabBar: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(TabSegmentStyle(selected: selected, pillFill: tab.pillFill))
-        // ⌘1/⌘2/⌘3 jump straight to a page.
+        // ⌘1–⌘4 jump straight to a page.
         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
         .accessibilityLabel("\(tab.title) tab")
         .accessibilityAddTraits(selected ? [.isSelected] : [])

@@ -328,6 +328,8 @@ enum Snapshot {
             // (inspection nil → resolves to the ACTIVE CODEX account), and the
             // first-run Codex empty-state door.
             case "tab-overview": return (mock, .ok, nil, .idle, .overview)
+            case "tab-gemini": return (mock, .ok, nil, .idle, .gemini)
+            case "gemini-default": return (nil, .down, nil, .idle, .gemini)
             case "tab-codex": return (mock, .ok, nil, .idle, .codex)
             case "codex-empty": return (fixtureWithoutCodex(from: data) ?? mock, .ok, nil, .idle, .codex)
             case "codex-limited": return (fixtureCodexLimited(from: data) ?? mock, .ok, nil, .idle, .codex)
@@ -360,6 +362,22 @@ enum Snapshot {
         let model = StatusModel(
             preview: status, liveness: liveness, inspected: inspected, phase: phase,
             tokens: tokens, tab: tab)
+        if variant == "tab-gemini" {
+            func bucket(_ window: String, _ left: Double, _ hours: Double?) -> AgyUsage.Bucket {
+                let reset = hours.map { Date.now.addingTimeInterval($0 * 3600).ISO8601Format() }
+                return .init(window: window, remainingFraction: left, resetTime: reset)
+            }
+            model.agy = AgyState(
+                list: AgyProfiles(active: "default", profiles: ["default", "work"]),
+                inspected: "work",
+                usage: AgyUsage(groups: [
+                    .init(name: "Gemini Models", buckets: [bucket("5h", 0.8, 2.5), bucket("weekly", 1, nil)]),
+                    .init(name: "Claude and GPT Models", buckets: [bucket("5h", 0, 1.25), bucket("weekly", 0.25, 75)])
+                ]))
+        }
+        if variant == "gemini-default" {
+            model.agy = AgyState(list: AgyProfiles(active: "default", profiles: ["default"]), inspected: "default")
+        }
         if variant == "config" || variant == "codex-config" || variant == "no-5h-config" {
             model.showConfig = true
         }

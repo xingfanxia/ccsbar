@@ -36,12 +36,10 @@ each shown in both dark and light:
 | **Dark** | ![healthy dark](docs/media/panel-healthy-dark.png) | ![reauth dark](docs/media/panel-reauth-dark.png) | ![spent dark](docs/media/panel-spent-dark.png) |
 | **Light** | ![healthy light](docs/media/panel-healthy-light.png) | ![reauth light](docs/media/panel-reauth-light.png) | ![spent light](docs/media/panel-spent-light.png) |
 
-### The provider pages — Overview & Codex
+### The provider pages
 
-Since TABS-1 the panel opens with a **provider tab bar** (Overview / Claude /
-Codex, codexbar-style — each harness tab carries a small usage underline for its
-active account's 5h burn). **Overview** is a cross-harness glance: one card per
-agent with the active login's identity, tier, and 5h/7d bars. The **Claude** page
+Use **⌘1–⌘4** for Overview, Claude, Codex and Gemini. **Overview** shows
+the active Claude and Codex accounts, their tiers and usage windows. The **Claude** page
 is the full panel above; the **Codex** page brings codex account management to
 parity — switch (confirmed against the codex active slot), refresh, rename,
 re-authenticate (browser PKCE) or **re-capture** the login codex currently
@@ -68,6 +66,17 @@ a confirm opens inside that account's row naming the one reset and the current
 usage (delete and remove-from-chain confirm the same way, in the row that
 asked), and only then ccsbar spawns `clauth limit-reset <name> <id> --yes` and
 shows clauth's own summary (windows reopened, resets left).
+
+**Gemini** manages Antigravity CLI through an agy-enabled clauth. Named
+profiles require agy 1.5.32 or later. Open the tab or choose **Refresh usage**
+to read the profile list and the inspected account's quota. Click a name to
+inspect its remaining quota by model group, including reset times when available.
+This works without the daemon. Gemini has no background poll or fallback chain.
+
+**Add Gemini account…** opens a browser sign-in for a new profile
+(`clauth login <name> --agy --new`). Only **Switch to this account** changes
+the selection for future `clauth agy` sessions. Plain `agy` always uses the
+native `default` profile. Sign in there with `agy login` in Terminal.
 
 | | Overview | Codex | Codex, rate-limited |
 |---|---|---|---|
@@ -293,7 +302,8 @@ Implemented (the CBAR-4 "Preflight" redesign):
 - Runs as an accessory app (no Dock icon); packaged as an ad-hoc-signed `.app`.
 - **`--snapshot=<variant>`** renders any canonical state to a PNG headlessly
   (`default` / `inspecting` / `mid-switch` / `daemon-dead` / `config` /
-  `remove-confirm` / `spent` / `reauth` / `no-5h` / `no-5h-config` / `no-5h-overview`;
+  `remove-confirm` / `spent` / `reauth` / `no-5h` / `no-5h-config` / `no-5h-overview` /
+  `tab-gemini` / `gemini-default`;
   a design-review aid, not part of the normal run).
 
 Deferred:
